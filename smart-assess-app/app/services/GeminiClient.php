@@ -37,7 +37,8 @@ TXT;
         private readonly int $timeoutSeconds = 120,
         ?Closure $transport = null
     ) {
-        if (!preg_match('/^[A-Za-z0-9_-]{20,200}$/', $apiKey)) {
+        // Classic keys are "AIza..." (39 characters); newer AI Studio keys are "AQ." tokens of several hundred.
+        if (!preg_match('/^[A-Za-z0-9._-]{20,4096}$/', $apiKey)) {
             throw new InvalidArgumentException('The Gemini API key is not valid.');
         }
         if (!preg_match('/^[a-z0-9.-]{3,60}$/', $model)) {

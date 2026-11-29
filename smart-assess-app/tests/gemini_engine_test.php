@@ -124,7 +124,10 @@ $check('a rejected schema is retried without responseJsonSchema, schema in the p
 $GLOBALS['rejectSchema'] = false;
 
 // 7. Settings.
-$check('a malformed API key is refused', $errorOf(static fn () => new GeminiClient('short')) !== '');
+$check('a malformed API key is refused', $errorOf(static fn () => new GeminiClient('short')) !== ''
+    && $errorOf(static fn () => new GeminiClient('AIza with spaces 0123456789')) !== '');
+$check('a newer "AQ." key of several hundred characters is accepted',
+    $errorOf(static fn () => new GeminiClient('AQ.' . str_repeat('Ab1_-', 180), 'gemini-2.5-flash', 120, $transport)) === '');
 $check('a missing key file is refused', $errorOf(static fn () => GeminiClient::fromKeyFile($state . '/none.txt')) !== '');
 $check('the lease covers the job time plus the margin', $client->leaseSeconds() === 600 + AiWorkerClient::LEASE_MARGIN_SECONDS);
 $check('health is ready once built', $client->health() === AiWorkerClient::HEALTH_READY);
