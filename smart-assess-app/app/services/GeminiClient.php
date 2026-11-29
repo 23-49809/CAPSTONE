@@ -125,7 +125,11 @@ TXT;
             throw new RuntimeException('gemini_schema_rejected');
         }
         if ($status < 200 || $status >= 300) {
-            // 429 (quota), 5xx, a wrong key or model: the job is retried later.
+            // 429 (quota), 5xx, a wrong key or model: the job is retried later. Google's error
+            // message is logged (it names the problem, never the document); the key is not.
+            $error = json_decode($response, true, 16);
+            error_log('[SMART_ASSESS_GEMINI] HTTP ' . $status . ' from ' . $this->model . ': '
+                . substr(preg_replace('/[^\x20-\x7e]/', '?', (string) (is_array($error) ? ($error['error']['message'] ?? '') : '')), 0, 300));
             throw new RuntimeException('ollama_unavailable');
         }
         $envelope = json_decode($response, true, 64);
@@ -169,6 +173,7 @@ TXT;
             throw new RuntimeException('ollama_timeout');
         }
         if ($response === false || $error !== 0) {
+            error_log('[SMART_ASSESS_GEMINI] connection failed (curl error ' . $error . ')');
             throw new RuntimeException('ollama_unavailable');
         }
         return [$status, (string) $response];
