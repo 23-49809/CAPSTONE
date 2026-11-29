@@ -128,13 +128,16 @@ TXT;
             // 429 (quota), 5xx, a wrong key or model: the job is retried later. Google's error
             // message is logged (it names the problem, never the document); the key is not.
             $error = json_decode($response, true, 16);
-            error_log('[SMART_ASSESS_GEMINI] HTTP ' . $status . ' from ' . $this->model . ': '
+            self::log('HTTP ' . $status . ' from ' . $this->model . ': '
                 . substr(preg_replace('/[^\x20-\x7e]/', '?', (string) (is_array($error) ? ($error['error']['message'] ?? '') : '')), 0, 300));
             throw new RuntimeException('ollama_unavailable');
         }
         $envelope = json_decode($response, true, 64);
         $candidate = is_array($envelope) ? ($envelope['candidates'][0] ?? null) : null;
         if (!is_array($candidate) || !in_array($candidate['finishReason'] ?? 'STOP', ['STOP', 'MAX_TOKENS'], true)) {
+            self::log('no usable answer from ' . $this->model . ': finishReason='
+                . preg_replace('/[^A-Z_]/', '', (string) (is_array($candidate) ? ($candidate['finishReason'] ?? '') : 'none'))
+                . ' blockReason=' . preg_replace('/[^A-Z_]/', '', (string) ($envelope['promptFeedback']['blockReason'] ?? '')));
             throw new RuntimeException('ollama_invalid_json');   // blocked or empty answer: never used
         }
         $text = '';
@@ -144,6 +147,12 @@ TXT;
             }
         }
         return $text;
+    }
+
+    /** On the command line (the dispatcher, cron) to stderr, so operators see it; otherwise the PHP error log. */
+    private static function log(string $message): void
+    {
+        PHP_SAPI === 'cli' ? fwrite(STDERR, '[SMART_ASSESS_GEMINI] ' . $message . "\n") : error_log('[SMART_ASSESS_GEMINI] ' . $message);
     }
 
     /** @return array{0:int,1:string} */
@@ -173,7 +182,7 @@ TXT;
             throw new RuntimeException('ollama_timeout');
         }
         if ($response === false || $error !== 0) {
-            error_log('[SMART_ASSESS_GEMINI] connection failed (curl error ' . $error . ')');
+            self::log('connection failed (curl error ' . $error . ')');
             throw new RuntimeException('ollama_unavailable');
         }
         return [$status, (string) $response];
