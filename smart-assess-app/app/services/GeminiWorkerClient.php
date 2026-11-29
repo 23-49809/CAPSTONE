@@ -15,7 +15,7 @@ require_once __DIR__ . '/GeminiClient.php';
  * Settings (environment):
  *   SMART_ASSESS_GEMINI_KEY_FILE     file holding only the API key, outside the web root, mode 0600
  *   SMART_ASSESS_WORKER_STATE_DIR    private folder for a job's files while it runs (outside the web root)
- *   SMART_ASSESS_GEMINI_MODEL        optional, default gemini-2.5-flash
+ *   SMART_ASSESS_GEMINI_MODEL        optional, default gemini-3.8-flash
  *   SMART_ASSESS_GEMINI_JOB_SECONDS  optional, 60-1800, default 600
  */
 final class GeminiWorkerClient
@@ -31,7 +31,7 @@ final class GeminiWorkerClient
         if ($keyFile === '' || $stateDirectory === '') {
             throw new InvalidArgumentException('SMART_ASSESS_GEMINI_KEY_FILE and SMART_ASSESS_WORKER_STATE_DIR must be set for the Gemini engine.');
         }
-        $model = trim((string) getenv('SMART_ASSESS_GEMINI_MODEL')) ?: 'gemini-2.5-flash';
+        $model = trim((string) getenv('SMART_ASSESS_GEMINI_MODEL')) ?: 'gemini-3.8-flash';
         $seconds = (int) (getenv('SMART_ASSESS_GEMINI_JOB_SECONDS') ?: 600);
         if ($seconds < 60 || $seconds > AiDocumentWorker::MAX_BUDGET_SECONDS) {
             throw new InvalidArgumentException('SMART_ASSESS_GEMINI_JOB_SECONDS must be between 60 and ' . AiDocumentWorker::MAX_BUDGET_SECONDS . '.');

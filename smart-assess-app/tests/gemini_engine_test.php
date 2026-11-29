@@ -58,7 +58,7 @@ $transport = static function (string $url, array $headers, string $body, int $ti
     return $reply(json_encode(['documents' => $documents, 'findings' => [], 'manual_review_recommended' => false]));
 };
 
-$gemini = new GeminiClient($key, 'gemini-2.5-flash', 120, $transport);
+$gemini = new GeminiClient($key, 'gemini-3.8-flash', 120, $transport);
 $client = GeminiWorkerClient::forClient($gemini, $state, 600);
 $job = static fn (array $documents): array => ['version' => 1, 'job_id' => 7, 'declared' => ['flow' => 'docreq', 'is_owner' => true,
     'first_name' => 'Juan', 'last_name' => 'Dela Cruz', 'arp_number' => '14-0030-00613', 'document_type' => '', 'transfer_type' => ''],
@@ -76,7 +76,7 @@ try {
 $check('the result passes the application\'s own validation', $validated !== null);
 $check('the document was read (image_ocr) and the model answered', ($validated['documents'][0]['ocr_status'] ?? '') === 'ok'
     && ($validated['documents'][0]['method'] ?? '') === 'image_ocr' && ($validated['model']['status'] ?? '') === 'ok', $validated);
-$check('the engine is recorded as the Gemini model', ($result['ocr_engine'] ?? '') === 'gemini-2.5-flash' && ($result['model']['name'] ?? '') === 'gemini-2.5-flash');
+$check('the engine is recorded as the Gemini model', ($result['ocr_engine'] ?? '') === 'gemini-3.8-flash' && ($result['model']['name'] ?? '') === 'gemini-3.8-flash');
 $check('two calls: one transcription, one analysis', count($calls) === 2, count($calls));
 $check('the API key travels in a header, never in the URL', !str_contains($calls[0]['url'], $key)
     && in_array('x-goog-api-key: ' . $key, $calls[0]['headers'], true));
@@ -127,7 +127,7 @@ $GLOBALS['rejectSchema'] = false;
 $check('a malformed API key is refused', $errorOf(static fn () => new GeminiClient('short')) !== ''
     && $errorOf(static fn () => new GeminiClient('AIza with spaces 0123456789')) !== '');
 $check('a newer "AQ." key of several hundred characters is accepted',
-    $errorOf(static fn () => new GeminiClient('AQ.' . str_repeat('Ab1_-', 180), 'gemini-2.5-flash', 120, $transport)) === '');
+    $errorOf(static fn () => new GeminiClient('AQ.' . str_repeat('Ab1_-', 180), 'gemini-3.8-flash', 120, $transport)) === '');
 $check('a missing key file is refused', $errorOf(static fn () => GeminiClient::fromKeyFile($state . '/none.txt')) !== '');
 $check('the lease covers the job time plus the margin', $client->leaseSeconds() === 600 + AiWorkerClient::LEASE_MARGIN_SECONDS);
 $check('health is ready once built', $client->health() === AiWorkerClient::HEALTH_READY);

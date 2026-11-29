@@ -33,7 +33,7 @@ TXT;
      */
     public function __construct(
         private readonly string $apiKey,
-        private readonly string $model = 'gemini-2.5-flash',
+        private readonly string $model = 'gemini-3.8-flash',
         private readonly int $timeoutSeconds = 120,
         ?Closure $transport = null
     ) {
@@ -51,7 +51,7 @@ TXT;
     }
 
     /** Reads the key from a file only this user can read (never from the environment or the web root). */
-    public static function fromKeyFile(string $path, string $model = 'gemini-2.5-flash', int $timeoutSeconds = 120): self
+    public static function fromKeyFile(string $path, string $model = 'gemini-3.8-flash', int $timeoutSeconds = 120): self
     {
         $key = is_file($path) && is_readable($path) ? trim((string) file_get_contents($path)) : '';
         if ($key === '') {
