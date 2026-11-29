@@ -1,0 +1,139 @@
+<?php
+declare(strict_types=1);
+
+/*
+ * Gemini engine (GeminiClient, GeminiWorkerClient, GeminiOcr) with a fake
+ * transport: no network, no API key, no real documents. Names are made up.
+ *
+ *   php tests/gemini_engine_test.php
+ *
+ * Exit code 0 when every check passes, 1 otherwise.
+ */
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+$app = dirname(__DIR__);
+require_once $app . '/app/services/GeminiWorkerClient.php';
+
+$results = [];
+$check = static function (string $name, bool $passed, mixed $detail = '') use (&$results): void {
+    $results[] = [$passed, $name, $passed ? '' : substr(is_string($detail) ? $detail : (string) json_encode($detail), 0, 300)];
+};
+$errorOf = static function (Closure $action): string {
+    try {
+        $action();
+        return '';
+    } catch (Throwable $exception) {
+        return $exception->getMessage();
+    }
+};
+
+$state = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'sa-gemini-test-' . bin2hex(random_bytes(6));
+mkdir($state, 0700);
+$key = 'AIzaFAKEKEYfortests_0123456789';
+
+// The fake API: transcription requests carry inline_data; analysis requests carry a system instruction.
+$calls = [];
+$transcript = "TAX DECLARATION OF REAL PROPERTY\nTD/ARP No. 14-0030-00613\nOwner: DELA CRUZ, JUAN";
+$analysisStatus = 200;
+$transport = static function (string $url, array $headers, string $body, int $timeout) use (&$calls, &$transcript, &$analysisStatus): array {
+    $request = json_decode($body, true);
+    $calls[] = ['url' => $url, 'headers' => $headers, 'request' => $request, 'timeout' => $timeout];
+    $reply = static fn (string $text): array => [200, json_encode(['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => $text]]]]]])];
+    if (isset($request['contents'][0]['parts'][0]['inline_data'])) {
+        return $transcript instanceof Closure ? $transcript() : $reply($transcript);
+    }
+    if ($analysisStatus !== 200) {
+        return [$analysisStatus, '{"error":{}}'];
+    }
+    if (isset($request['generationConfig']['responseJsonSchema']) && $analysisStatus === 200 && ($GLOBALS['rejectSchema'] ?? false)) {
+        return [400, '{"error":{"message":"schema"}}'];
+    }
+    $keys = [1 => ['taxDeclaration']];   // every job in this test has only this document
+    $documents = array_map(static fn (string $k): array => ['key' => $k, 'document_kind' => 'tax_declaration', 'holder_name' => '',
+        'holder_name_clear' => false, 'property_number' => '', 'expected_type_match' => 'yes', 'missing_fields' => []],
+        array_values(array_unique($keys[1])));
+    return $reply(json_encode(['documents' => $documents, 'findings' => [], 'manual_review_recommended' => false]));
+};
+
+$gemini = new GeminiClient($key, 'gemini-2.5-flash', 120, $transport);
+$client = GeminiWorkerClient::forClient($gemini, $state, 600);
+$job = static fn (array $documents): array => ['version' => 1, 'job_id' => 7, 'declared' => ['flow' => 'docreq', 'is_owner' => true,
+    'first_name' => 'Juan', 'last_name' => 'Dela Cruz', 'arp_number' => '14-0030-00613', 'document_type' => '', 'transfer_type' => ''],
+    'documents' => $documents];
+$doc = static fn (string $docKey, string $mime): array => ['key' => $docKey, 'label' => 'Tax Declaration', 'mime' => $mime, 'content_base64' => base64_encode('fake-bytes')];
+
+// 1. A normal job: Gemini reads the file, the rules run, Gemini answers the analysis.
+$result = $client->analyze($job([$doc('taxDeclaration', 'image/png')]));
+$validated = null;
+try {
+    $validated = DocumentAnalysis::validateWorkerResult($result, ['taxDeclaration']);
+} catch (Throwable $exception) {
+    $check('the result passes the application\'s own validation', false, $exception->getMessage());
+}
+$check('the result passes the application\'s own validation', $validated !== null);
+$check('the document was read (image_ocr) and the model answered', ($validated['documents'][0]['ocr_status'] ?? '') === 'ok'
+    && ($validated['documents'][0]['method'] ?? '') === 'image_ocr' && ($validated['model']['status'] ?? '') === 'ok', $validated);
+$check('the engine is recorded as the Gemini model', ($result['ocr_engine'] ?? '') === 'gemini-2.5-flash' && ($result['model']['name'] ?? '') === 'gemini-2.5-flash');
+$check('two calls: one transcription, one analysis', count($calls) === 2, count($calls));
+$check('the API key travels in a header, never in the URL', !str_contains($calls[0]['url'], $key)
+    && in_array('x-goog-api-key: ' . $key, $calls[0]['headers'], true));
+$check('the analysis asks for JSON with the schema', ($calls[1]['request']['generationConfig']['responseMimeType'] ?? '') === 'application/json'
+    && is_array($calls[1]['request']['generationConfig']['responseJsonSchema'] ?? null));
+$check('the job folder is removed afterwards', glob($state . DIRECTORY_SEPARATOR . 'job-*') === []);
+
+// 2. A PDF is sent as a PDF and reported as rasterized.
+$calls = [];
+$result = $client->analyze($job([$doc('taxDeclaration', 'application/pdf')]));
+$check('a PDF is sent with its own MIME type and recorded as rasterized_ocr',
+    ($calls[0]['request']['contents'][0]['parts'][0]['inline_data']['mime_type'] ?? '') === 'application/pdf'
+    && ($result['documents'][0]['method'] ?? '') === 'rasterized_ocr');
+
+// 3. Nothing readable: the file is reported as not read; no exception.
+$transcript = '[NO TEXT]';
+$result = $client->analyze($job([$doc('taxDeclaration', 'image/png')]));
+$check('[NO TEXT] is reported as not read (no_text_found)', ($result['documents'][0]['ocr_status'] ?? '') === 'failed'
+    && ($result['documents'][0]['ocr_error'] ?? '') === 'no_text_found', $result['documents'][0] ?? null);
+$transcript = "TAX DECLARATION OF REAL PROPERTY\nOwner: DELA CRUZ, JUAN";
+
+// 4. Gemini unavailable or over quota while reading: the job is retried later, not marked unreadable.
+$transcript = static fn (): array => [429, '{"error":{}}'];
+$check('a 429 while reading becomes model_unavailable (retried later)',
+    $errorOf(static fn () => $client->analyze($job([$doc('taxDeclaration', 'image/png')]))) === 'model_unavailable');
+$transcript = static fn (): array => throw new RuntimeException('ollama_timeout');
+$check('a timeout while reading becomes model_timeout',
+    $errorOf(static fn () => $client->analyze($job([$doc('taxDeclaration', 'image/png')]))) === 'model_timeout');
+$transcript = "TAX DECLARATION OF REAL PROPERTY\nOwner: DELA CRUZ, JUAN";
+
+// 5. Gemini unavailable for the analysis.
+$analysisStatus = 503;
+$check('a 503 on the analysis becomes model_unavailable',
+    $errorOf(static fn () => $client->analyze($job([$doc('taxDeclaration', 'image/png')]))) === 'model_unavailable');
+$analysisStatus = 200;
+
+// 6. The API refuses the schema: one retry with the schema in the prompt.
+$GLOBALS['rejectSchema'] = true;
+$calls = [];
+$result = $client->analyze($job([$doc('taxDeclaration', 'image/png')]));
+$last = end($calls)['request'];
+$check('a rejected schema is retried without responseJsonSchema, schema in the prompt',
+    ($result['model']['status'] ?? '') === 'ok' && !isset($last['generationConfig']['responseJsonSchema'])
+    && str_contains((string) $last['contents'][0]['parts'][0]['text'], 'JSON Schema'), $result['model'] ?? null);
+$GLOBALS['rejectSchema'] = false;
+
+// 7. Settings.
+$check('a malformed API key is refused', $errorOf(static fn () => new GeminiClient('short')) !== '');
+$check('a missing key file is refused', $errorOf(static fn () => GeminiClient::fromKeyFile($state . '/none.txt')) !== '');
+$check('the lease covers the job time plus the margin', $client->leaseSeconds() === 600 + AiWorkerClient::LEASE_MARGIN_SECONDS);
+$check('health is ready once built', $client->health() === AiWorkerClient::HEALTH_READY);
+
+@rmdir($state);
+$failed = 0;
+foreach ($results as [$passed, $name, $detail]) {
+    echo ($passed ? 'PASS ' : 'FAIL ') . $name . ($detail !== '' ? ' -- ' . $detail : '') . "\n";
+    $failed += $passed ? 0 : 1;
+}
+echo $failed === 0 ? "\nAll " . count($results) . " checks passed.\n" : "\n{$failed} of " . count($results) . " checks failed.\n";
+exit($failed === 0 ? 0 : 1);

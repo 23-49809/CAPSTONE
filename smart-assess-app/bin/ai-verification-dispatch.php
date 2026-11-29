@@ -56,6 +56,7 @@ $appRoot = dirname(__DIR__);
 require_once $appRoot . '/web/bootstrap.php';
 require_once $appRoot . '/app/services/AiVerification.php';
 require_once $appRoot . '/app/services/AiWorkerClient.php';
+require_once $appRoot . '/app/services/GeminiWorkerClient.php';
 
 // Every argument must be one this program knows, written exactly so (--name=value). getopt() silently
 // ignores what it does not understand ("--only-job=" with no value, "--only_job=7", "--only-job 7"), and an
@@ -113,7 +114,10 @@ try {
         throw new RuntimeException(AiVerification::PRIVACY_EFFECTIVE_VARIABLE . ' is not set to a valid date and time with an offset'
             . ' (YYYY-MM-DDTHH:MM:SS+08:00), so no AI check may run. Set it to the confirmed Privacy Policy effective date.');
     }
-    $client = $retireMode ? null : AiWorkerClient::fromEnvironment();   // the recovery never contacts the worker
+    // The recovery never contacts the worker. SMART_ASSESS_AI_ENGINE=gemini runs the check in this
+    // process with Gemini (shared hosting without Tesseract/Ollama); otherwise the private AWS worker.
+    $client = $retireMode ? null : (getenv('SMART_ASSESS_AI_ENGINE') === 'gemini'
+        ? GeminiWorkerClient::fromEnvironment() : AiWorkerClient::fromEnvironment());
     // Only one processor may claim jobs (migration 20261116; before it, always 'aws' as before).
     // claim() checks it again inside its own transaction.
     $processor = AiVerification::processor($pdo);
