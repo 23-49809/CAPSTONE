@@ -58,7 +58,8 @@ $transport = static function (string $url, array $headers, string $body, int $ti
     return $reply(json_encode(['documents' => $documents, 'findings' => [], 'manual_review_recommended' => false]));
 };
 
-$gemini = new GeminiClient($key, 'gemini-3.8-flash', 120, $transport);
+$slept = [];
+$gemini = new GeminiClient($key, 'gemini-3.8-flash', 120, $transport, static function (int $seconds) use (&$slept): void { $slept[] = $seconds; });
 $client = GeminiWorkerClient::forClient($gemini, $state, 600);
 $job = static fn (array $documents): array => ['version' => 1, 'job_id' => 7, 'declared' => ['flow' => 'docreq', 'is_owner' => true,
     'first_name' => 'Juan', 'last_name' => 'Dela Cruz', 'arp_number' => '14-0030-00613', 'document_type' => '', 'transfer_type' => ''],
@@ -100,8 +101,17 @@ $transcript = "TAX DECLARATION OF REAL PROPERTY\nOwner: DELA CRUZ, JUAN";
 
 // 4. Gemini unavailable or over quota while reading: the job is retried later, not marked unreadable.
 $transcript = static fn (): array => [429, '{"error":{}}'];
-$check('a 429 while reading becomes model_unavailable (retried later)',
-    $errorOf(static fn () => $client->analyze($job([$doc('taxDeclaration', 'image/png')]))) === 'model_unavailable');
+$calls = [];
+$slept = [];
+$check('a 429 while reading becomes worker_unavailable (an outage: retried later without using an attempt)',
+    $errorOf(static fn () => $client->analyze($job([$doc('taxDeclaration', 'image/png')]))) === 'worker_unavailable');
+$check('a 429 is retried twice after 5 and 15 s before giving up', count($calls) === 3 && $slept === [5, 15], [count($calls), $slept]);
+$tries = 0;
+$transcript = static function () use (&$tries): array {
+    return ++$tries === 1 ? [503, '{"error":{"message":"high demand"}}']
+        : [200, json_encode(['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => 'TAX DECLARATION OF REAL PROPERTY']]]]]])];
+};
+$check('a brief 503 spike is ridden out by the retry', ($client->analyze($job([$doc('taxDeclaration', 'image/png')]))['documents'][0]['ocr_status'] ?? '') === 'ok');
 $transcript = static fn (): array => throw new RuntimeException('ollama_timeout');
 $check('a timeout while reading becomes model_timeout',
     $errorOf(static fn () => $client->analyze($job([$doc('taxDeclaration', 'image/png')]))) === 'model_timeout');
@@ -109,8 +119,8 @@ $transcript = "TAX DECLARATION OF REAL PROPERTY\nOwner: DELA CRUZ, JUAN";
 
 // 5. Gemini unavailable for the analysis.
 $analysisStatus = 503;
-$check('a 503 on the analysis becomes model_unavailable',
-    $errorOf(static fn () => $client->analyze($job([$doc('taxDeclaration', 'image/png')]))) === 'model_unavailable');
+$check('a lasting 503 on the analysis becomes worker_unavailable',
+    $errorOf(static fn () => $client->analyze($job([$doc('taxDeclaration', 'image/png')]))) === 'worker_unavailable');
 $analysisStatus = 200;
 
 // 6. The API refuses the schema: one retry with the schema in the prompt.

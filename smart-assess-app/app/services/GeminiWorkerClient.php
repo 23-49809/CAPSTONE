@@ -58,7 +58,13 @@ final class GeminiWorkerClient
     public function analyze(array $job): array
     {
         $job['time_budget_seconds'] = $this->jobSeconds;
-        return $this->worker->run(AiDocumentWorker::validateJob($job));
+        try {
+            return $this->worker->run(AiDocumentWorker::validateJob($job));
+        } catch (RuntimeException $exception) {
+            // Gemini busy, over quota or unreachable is an outage, not a crash of this job:
+            // retried later without using up the job's attempts.
+            throw $exception->getMessage() === 'model_unavailable' ? new RuntimeException('worker_unavailable') : $exception;
+        }
     }
 
     public function leaseSeconds(): int

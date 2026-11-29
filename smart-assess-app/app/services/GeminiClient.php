@@ -26,6 +26,9 @@ TXT;
 
     /** @var Closure(string,array,string,int):array{0:int,1:string} */
     private readonly Closure $transport;
+    private readonly Closure $sleep;
+    /** Seconds to wait before each retry of a 429 / 5xx ("high demand" spikes are usually brief). */
+    private const RETRY_DELAYS = [5, 15];
 
     /**
      * @param null|Closure(string,array,string,int):array{0:int,1:string} $transport
@@ -35,8 +38,10 @@ TXT;
         private readonly string $apiKey,
         private readonly string $model = 'gemini-3.8-flash',
         private readonly int $timeoutSeconds = 120,
-        ?Closure $transport = null
+        ?Closure $transport = null,
+        ?Closure $sleep = null
     ) {
+        $this->sleep = $sleep ?? static function (int $seconds): void { sleep($seconds); };
         // Classic keys are "AIza..." (39 characters); newer AI Studio keys are "AQ." tokens of several hundred.
         if (!preg_match('/^[A-Za-z0-9._-]{20,4096}$/', $apiKey)) {
             throw new InvalidArgumentException('The Gemini API key is not valid.');
@@ -119,8 +124,16 @@ TXT;
     {
         $timeout = $timeoutSeconds === null ? $this->timeoutSeconds : max(1, min($this->timeoutSeconds, $timeoutSeconds));
         $body = json_encode($request, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        [$status, $response] = ($this->transport)(self::ENDPOINT . $this->model . ':generateContent',
-            ['Content-Type: application/json', 'x-goog-api-key: ' . $this->apiKey], $body, $timeout);
+        foreach ([0, ...self::RETRY_DELAYS] as $delay) {
+            if ($delay > 0) {
+                ($this->sleep)($delay);
+            }
+            [$status, $response] = ($this->transport)(self::ENDPOINT . $this->model . ':generateContent',
+                ['Content-Type: application/json', 'x-goog-api-key: ' . $this->apiKey], $body, $timeout);
+            if ($status !== 429 && $status < 500) {
+                break;
+            }
+        }
         if ($status === 400 && isset($request['generationConfig']['responseJsonSchema'])) {
             throw new RuntimeException('gemini_schema_rejected');
         }

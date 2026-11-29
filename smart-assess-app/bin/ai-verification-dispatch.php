@@ -54,6 +54,8 @@ if (PHP_SAPI !== 'cli') {
 
 $appRoot = dirname(__DIR__);
 require_once $appRoot . '/web/bootstrap.php';
+// bootstrap.php hides errors for the web; a command-line run must show why it stopped.
+ini_set('display_errors', 'stderr');
 require_once $appRoot . '/app/services/AiVerification.php';
 require_once $appRoot . '/app/services/AiWorkerClient.php';
 require_once $appRoot . '/app/services/GeminiWorkerClient.php';
