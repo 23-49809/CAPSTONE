@@ -228,7 +228,8 @@ final class AiVerification
             return self::PROCESSOR_AWS;
         }
         try {
-            $stmt = $pdo->query('SELECT processor FROM ai_processor_settings WHERE id = 1' . ($lock ? ' FOR SHARE' : ''));
+            // LOCK IN SHARE MODE: MySQL 8 and MariaDB (Hostinger) both accept it; FOR SHARE is MySQL-only.
+            $stmt = $pdo->query('SELECT processor FROM ai_processor_settings WHERE id = 1' . ($lock ? ' LOCK IN SHARE MODE' : ''));
             $value = $stmt === false ? false : $stmt->fetchColumn();
         } catch (PDOException) {
             throw new RuntimeException('processor_setting_unreadable');
@@ -263,7 +264,7 @@ final class AiVerification
                 $pdo->commit();
                 return ['changed' => false, 'from' => $from, 'to' => $to, 'reason' => 'already_selected'];
             }
-            $active = (int) $pdo->query("SELECT COUNT(*) FROM ai_verification_jobs WHERE status = 'processing' AND lease_expires_at > NOW() FOR SHARE")->fetchColumn();
+            $active = (int) $pdo->query("SELECT COUNT(*) FROM ai_verification_jobs WHERE status = 'processing' AND lease_expires_at > NOW() LOCK IN SHARE MODE")->fetchColumn();
             if ($active > 0) {
                 $pdo->rollBack();
                 return ['changed' => false, 'from' => $from, 'to' => $to, 'reason' => 'jobs_in_progress'];
@@ -520,13 +521,15 @@ final class AiVerification
                     $pdo->commit();
                     return null;   // another processor (or none) is selected
                 }
-                // Locks only the job row (OF j), never the request.
+                // Locks only the job row, never the request: the request is read in a subquery, which a
+                // locking read does not lock (MySQL 8 and MariaDB; MariaDB has no "FOR UPDATE OF j").
                 $select = $pdo->prepare(
                     "SELECT j.id, j.request_id, j.status, j.attempts, j.max_attempts, j.transient_failures, j.crash_failures
-                     FROM ai_verification_jobs j JOIN requests r ON r.id = j.request_id
+                     FROM ai_verification_jobs j
                      WHERE ((j.status = 'pending' AND j.next_attempt_at <= NOW()) OR (j.status = 'processing' AND j.lease_expires_at < NOW()))
-                       AND UNIX_TIMESTAMP(r.created_at) >= ? AND j.privacy_effective_from = ?" . ($onlyJobId !== null ? ' AND j.id = ?' : '') . "
-                     ORDER BY j.next_attempt_at, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED"
+                       AND EXISTS (SELECT 1 FROM requests r WHERE r.id = j.request_id AND UNIX_TIMESTAMP(r.created_at) >= ?)
+                       AND j.privacy_effective_from = ?" . ($onlyJobId !== null ? ' AND j.id = ?' : '') . "
+                     ORDER BY j.next_attempt_at, j.id LIMIT 1 FOR UPDATE SKIP LOCKED"
                 );
                 $select->execute($onlyJobId !== null ? [$from, $from, $onlyJobId] : [$from, $from]);
                 $row = $select->fetch(PDO::FETCH_ASSOC);
