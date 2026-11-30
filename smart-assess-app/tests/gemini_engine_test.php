@@ -43,7 +43,7 @@ $transport = static function (string $url, array $headers, string $body, int $ti
     $calls[] = ['url' => $url, 'headers' => $headers, 'request' => $request, 'timeout' => $timeout];
     $reply = static fn (string $text): array => [200, json_encode(['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => $text]]]]]])];
     if (isset($request['contents'][0]['parts'][0]['inline_data'])) {
-        return $transcript instanceof Closure ? $transcript() : $reply($transcript);
+        return $transcript instanceof Closure ? $transcript($request) : $reply($transcript);
     }
     if ($analysisStatus !== 200) {
         return [$analysisStatus, '{"error":{}}'];
@@ -132,6 +132,20 @@ $check('a rejected schema is retried without responseJsonSchema, schema in the p
     ($result['model']['status'] ?? '') === 'ok' && !isset($last['generationConfig']['responseJsonSchema'])
     && str_contains((string) $last['contents'][0]['parts'][0]['text'], 'JSON Schema'), $result['model'] ?? null);
 $GLOBALS['rejectSchema'] = false;
+
+// 6a. RECITATION (refused verbatim copy): asked again for the key lines only; refused twice = not read.
+$recite = static fn (): array => [200, json_encode(['candidates' => [['finishReason' => 'RECITATION', 'content' => ['parts' => []]]]])];
+$transcript = static fn (array $request): array => str_contains($request['contents'][0]['parts'][1]['text'], 'copy only these lines')
+    ? [200, json_encode(['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => "TAX DECLARATION OF REAL PROPERTY\nTD/ARP No. 14-0030-00613"]]]]]])]
+    : $recite();
+$result = $client->analyze($job([$doc('taxDeclaration', 'image/png')]));
+$check('a RECITATION refusal is retried with the key-lines prompt and the document is read',
+    ($result['documents'][0]['ocr_status'] ?? '') === 'ok' && ($result['model']['status'] ?? '') === 'ok', $result['documents'][0] ?? null);
+$transcript = static fn (): array => $recite();
+$result = $client->analyze($job([$doc('taxDeclaration', 'image/png')]));
+$check('refused both ways: the document is reported as not read and the job still completes (no endless retry)',
+    ($result['documents'][0]['ocr_status'] ?? '') === 'failed', $result['documents'][0] ?? null);
+$transcript = "TAX DECLARATION OF REAL PROPERTY\nOwner: DELA CRUZ, JUAN";
 
 // 6b. A model without "thinking" (Flash Lite) refuses thinkingConfig: retried without it, once per client.
 $liteCalls = [];
