@@ -157,6 +157,16 @@ $check('v5 app: an id_check with a field value instead of a state, an unknown fi
     && $rejects(['missing_required' => ['crn']] + $idCheck) && $rejects($idCheck, 'authLetter') && $rejects(['type' => 'approved_id'] + $idCheck) && $rejects($idCheck + ['value' => 'x']));
 $tampered = DocumentAnalysis::validateWorkerResult($worker([$doc('requesterId', ['name_state' => 'unverified', 'needs_staff_review' => false] + $idCheck)]), ['requesterId']);
 $check('v5 app: needs_staff_review is recomputed, never trusted (an unverified name always needs review)', $tampered['documents'][0]['id_check']['needs_staff_review'] === true);
+// Version 6, a representative's request: only the applicant's own ID has an id_review; the owner's is null.
+$review = ['side' => 'front', 'full_name' => ['status' => 'not_found', 'value' => null], 'address' => ['status' => 'not_found', 'value' => null]];
+$v6 = ['version' => 6] + $worker([$doc('requesterId', $idCheck) + ['id_review' => $review], $doc('ownerId', $idCheck) + ['id_review' => null]]);
+try {
+    $v6Valid = DocumentAnalysis::validateWorkerResult($v6, ['requesterId', 'ownerId']);
+} catch (UnexpectedValueException $e) {
+    $v6Valid = ['error' => $e->getMessage()];
+}
+$check('v6 app: a representative\'s result (own ID reviewed, the owner\'s ID not) is accepted', array_key_exists('id_review', $v6Valid['documents'][1] ?? []) && $v6Valid['documents'][1]['id_review'] === null
+    && is_array($v6Valid['documents'][0]['id_review'] ?? null), json_encode(array_map(static fn ($d) => [$d['key'] ?? null, array_key_exists('id_review', $d) ? $d['id_review'] : 'ABSENT'], $v6Valid['documents'] ?? [])) . ($v6Valid['error'] ?? ''));
 
 // ---- Findings and payload ----
 $requirements = (new DocumentRequirements())->evaluate('docreq', true, ['ownerId' => ['mime' => 'image/png', 'size' => 10]]);
