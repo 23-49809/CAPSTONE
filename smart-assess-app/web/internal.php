@@ -54,6 +54,8 @@ foreach ($page['documents'] ?? [] as $document) {
         // Stored under the National-ID-only rule (by its label): the automatic check's ID type is then
         // compared with the National ID, as a warning for Staff. Earlier requests accepted any government ID.
         'nationalIdOnly' => DocumentRequirements::isNationalIdLabel((string) ($document['label'] ?? '')),
+        // Stored under the current rule: the ID type must be one of DocumentRequirements::ACCEPTED_ID_TYPES.
+        'validIdOnly' => DocumentRequirements::isValidIdLabel((string) ($document['label'] ?? '')),
     ];
     $validation = strtolower((string) ($document['validation_status'] ?? 'pending'));
     $documentsByRequest[(int) $document['request_id']][] = [

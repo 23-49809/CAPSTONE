@@ -234,7 +234,7 @@ $compactJs = 'var cards=[].slice.call(document.querySelectorAll(".doc-req-card")
 foreach (['desktop' => 1366, 'phone' => 390, 'small' => 320] as $device => $width) {
     $c = $run('compact' . $device, $base . $two . 'state.step=2; S.render();' . $compactJs, $width)['c'] ?? [];
     $check("Step 2 is compact ({$device}): two cards, one shared requirements line, " . ($device === 'small' ? 'titles on one line' : 'each title on one line with Remove beside it') . ', no sideways scrolling', ($c[0] ?? 0) === 2 && ($c[1] ?? 0) === 1
-        && ($c[2] ?? '') === 'Requirements (all documents): Property Owner National ID, uploaded in Step 3.' && ($device === 'small' || ($c[4] ?? false) === true) && ($c[5] ?? false) === true && ($c[6] ?? '') === '12px', $c);
+        && ($c[2] ?? '') === 'Requirements (all documents): Property Owner Valid ID, uploaded in Step 3.' && ($device === 'small' || ($c[4] ?? false) === true) && ($c[5] ?? false) === true && ($c[6] ?? '') === '12px', $c);
     if ($device === 'small') {
         $titles = $run('compactTitles', $base . $two . 'state.step=2; S.render(); out.t=[].slice.call(document.querySelectorAll(".doc-req-head h3")).map(function(e){ return e.getBoundingClientRect().height < parseFloat(getComputedStyle(e).fontSize)*2; });', $width);
         $check('on a 320px screen each title stays on one line (Remove moves below it)', ($titles['t'] ?? null) === [true, true], $titles);
@@ -246,7 +246,7 @@ foreach (['desktop' => 1366, 'phone' => 390, 'small' => 320] as $device => $widt
     }
 }
 $one = $run('compactOne', $base . 'state.step=2; S.setDocItems(fd,[{documentType:"Certification of Assessment",purpose:"Personal Copy"}]); S.render(); out.needs=[document.querySelectorAll(".doc-req-needs").length, (document.querySelector(".doc-req-needs")||{}).textContent];');
-$check('one document: one requirements line without "(all documents)"', ($one['needs'] ?? null) === [1, 'Requirements: Property Owner National ID, uploaded in Step 3.'], $one);
+$check('one document: one requirements line without "(all documents)"', ($one['needs'] ?? null) === [1, 'Requirements: Property Owner Valid ID, uploaded in Step 3.'], $one);
 $upJs = 'var b=document.querySelector(".id-card-block"), sd=document.querySelector(".id-side"), pv=document.querySelector(".id-side-preview");'
     . ' out.u=[getComputedStyle(b).paddingTop, getComputedStyle(sd).paddingTop, Math.round(pv.getBoundingClientRect().height)<=120, document.documentElement.scrollWidth<=window.innerWidth, getComputedStyle(document.querySelector(".id-side-label")).fontSize];';
 foreach (['desktop' => 1366, 'phone' => 390] as $device => $width) {

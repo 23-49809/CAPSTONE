@@ -443,7 +443,7 @@
   .upl-center .upl-meta{ justify-content:center; }
   .upl-center .upl-actions{ justify-content:center; }
   .upl-center .field-error{ text-align:center; }
-  /* ---- National ID: front and back photos. A light frosted-glass surface built from the
+  /* ---- Valid ID: front and back photos. A light frosted-glass surface built from the
      theme's own colours, so text keeps its contrast in the light and the dark theme. Text keeps the
      existing styles (no font changes). Without color-mix() or backdrop-filter the cards are the plain
      opaque theme surface, so readability never depends on the blur. ---- */
@@ -1314,10 +1314,10 @@ function buildArp(barangay, serial){
    letter are JPG or PNG only; other documents JPG, PNG, WEBP or PDF; every file
    must be smaller than the upload limit (5 MiB). The server checks again. */
 const IMAGE_ONLY_KEYS = ['ownerId','requesterId','authLetter','ownerIdBack','requesterIdBack'];
-/* Only the National ID is accepted, for every ID (the owner's and a representative's), front and back:
-   the PhilSys card or the ePhilID (DocumentRequirements::ACCEPTED_ID_DESCRIPTION; the server checks the
+/* Only the office's valid IDs are accepted, for every ID (the owner's and a representative's), front and back:
+   National ID, Passport, UMID, Driver's License, PhilHealth ID or Senior Citizen ID (DocumentRequirements::ACCEPTED_ID_DESCRIPTION; the server checks the
    same). No ID type is chosen. Each ID's back side is its own file. */
-const ACCEPTED_ID = 'National ID (PhilSys card or ePhilID)';
+const ACCEPTED_ID = 'National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID';
 const ID_BACK_KEYS = {ownerId:'ownerIdBack', requesterId:'requesterIdBack'};
 const IMAGE_FILE_RE = /^image\/(jpeg|png)$/;
 function isImageOnlyKey(key){ return IMAGE_ONLY_KEYS.indexOf(key) !== -1; }
@@ -1418,18 +1418,18 @@ function idSummaryKeys(fd){ return fd.isOwner ? ['ownerId'] : ['requesterId','ow
 function idLabel(flow, key){
   const map = {
     docreq:{
-      ownerId:'Property Owner National ID',
-      requesterId:'Authorized Representative National ID',
+      ownerId:'Property Owner Valid ID',
+      requesterId:'Authorized Representative Valid ID',
       authLetter:'Authorization Letter'
     },
     landtransfer:{
-      ownerId:'Property Owner National ID',
-      requesterId:'Authorized Representative National ID',
+      ownerId:'Property Owner Valid ID',
+      requesterId:'Authorized Representative Valid ID',
       authLetter:'Authorization Letter'
     }
   };
   if(key==='ownerIdBack' || key==='requesterIdBack') return idLabel(flow, key.slice(0, -4)) + ' (back side)';
-  return map[flow][key] || (key==='ownerId' ? 'Property Owner National ID' : key==='requesterId' ? 'Authorized Representative National ID' : 'Authorization Letter');
+  return map[flow][key] || (key==='ownerId' ? 'Property Owner Valid ID' : key==='requesterId' ? 'Authorized Representative Valid ID' : 'Authorization Letter');
 }
 function getRequirementChecklist(flow, fd){
   const items = [];
@@ -1913,7 +1913,7 @@ function idSideBox(key, side, fd){
     + (err ? '<div class="field-error" id="err-'+key+'">'+esc(err)+'</div>' : '')
   + '</div>';
 }
-/* One National ID: its front and back photos (only the National ID is accepted; no type is chosen). */
+/* One valid ID: its front and back photos (one of the accepted IDs; no type is chosen). */
 function idCardBlock(front, fd){
   const back = ID_BACK_KEYS[front];
   return '<section class="id-card-block" aria-labelledby="idblk-'+front+'">'
@@ -1933,12 +1933,12 @@ function idReferenceCard(type){
 }
 function idGuidancePanel(uploads){
   return '<div class="id-guidance-panel">'
-    + '<div class="guidance-header">'+ic('id')+'<span>National ID Verification</span></div>'
+    + '<div class="guidance-header">'+ic('id')+'<span>Valid ID Verification</span></div>'
     + '<div class="reference-grid">'
       + idReferenceCard('accepted')
       + idReferenceCard('rejected')
     + '</div>'
-    + '<div class="reference-note">Upload a clear, unexpired National ID (PhilSys card or ePhilID).</div>'
+    + '<div class="reference-note">Upload a clear, unexpired valid ID: National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID.</div>'
     + '<div class="id-upload-stack">' + uploads + '</div>'
   + '</div>';
 }
@@ -1950,7 +1950,7 @@ function renderStep3(){
       + '<div class="upload-grid doc-upload-list">' + LAND_TRANSFER_DOCS.map(function(d){ return uploadBox(d.key, d.label, fd); }).join('') + '</div>'
       + '<div class="section-divider"><span>Identity Verification</span></div>';
   }
-  return '<div class="wizard-card-head"><h2>National ID Verification</h2><p>Only the National ID is accepted (PhilSys card or ePhilID), front and back.</p></div>'
+  return '<div class="wizard-card-head"><h2>Valid ID Verification</h2><p>Accepted: National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID. Upload its front and back.</p></div>'
   + '<div class="wizard-card-body">'
     + '<label class="owner-toggle"><input type="checkbox" id="f-isOwner" '+(fd.isOwner?'checked':'')+'><span class="toggle-dot">'+ic('check')+'</span><span class="owner-toggle-label">'+(fd.isOwner ? 'I am the registered property owner' : 'I am not the registered property owner')+'</span></label>'
     + docsBlock

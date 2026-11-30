@@ -71,7 +71,7 @@ final class IdFrontReview
         'check_city_or_province' => 'Check the city or municipality and the province in the address.',
         'check_street_or_house_number' => 'Check the street, house or lot number in the address.',
         'image_hard_to_read' => 'The ID image is hard to read; inspect it at full size.',
-        'check_document_is_national_id_front' => 'Check that the upload is the front side of a National ID.',
+        'check_document_is_national_id_front' => 'Check that the upload is the front side of a valid ID.',
     ];
     private const MAX_DIFFERENCES = 4;
     private const MAX_ATTENTION = 5;
@@ -547,7 +547,7 @@ RULES;
                 $notes[] = match (substr($reason, 9)) {
                     'incomplete' => 'Only part of the ' . ($field === 'address' ? 'address' : 'name') . ' was read from the ID, so it is not compared. Check the original.',
                     'uncertain' => 'Different OCR readings of the name disagree, so no name is shown. Check the original.',
-                    'not_found' => 'The ' . ($field === 'address' ? 'address' : 'name') . ' was not found on this upload. Check that it is the front of the National ID.',
+                    'not_found' => 'The ' . ($field === 'address' ? 'address' : 'name') . ' was not found on this upload. Check that it is the front of the ID.',
                     default => 'The ' . ($field === 'address' ? 'address' : 'name') . ' could not be read from the ID. Check the original.',
                 };
                 continue;

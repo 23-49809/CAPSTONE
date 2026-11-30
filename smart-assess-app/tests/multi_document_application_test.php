@@ -451,12 +451,12 @@ $before = $snapshot();
 $check('several documents with a missing upload (authorization letter) are refused by the server, naming the file', $code === 422
     && str_contains((string) ($res['error'] ?? ''), 'Authorization Letter') && str_contains((string) ($res['error'] ?? ''), 'Nothing was submitted'), [$code, $res]);
 [$code2, $res2] = $apply($items(3), true, []);
-$check('several documents with no upload at all are refused', $code2 === 422 && str_contains((string) ($res2['error'] ?? ''), 'Property Owner National ID'), [$code2, $res2]);
+$check('several documents with no upload at all are refused', $code2 === 422 && str_contains((string) ($res2['error'] ?? ''), 'Property Owner Valid ID'), [$code2, $res2]);
 // A page opened before the back photo existed: several documents with the front photo only are refused
 // (nothing is silently accepted), and the message asks the applicant to reload the page.
 [$code3, $res3] = $apply($items(2), true, ['ownerId']);
 $check('an old cached page (several documents, front photo only) is refused, naming the back side, and says to reload the page', $code3 === 422
-    && str_contains((string) ($res3['error'] ?? ''), 'Upload every required document before submitting: Property Owner National ID (back side). Nothing was submitted.')
+    && str_contains((string) ($res3['error'] ?? ''), 'Upload every required document before submitting: Property Owner Valid ID (back side). Nothing was submitted.')
     && str_contains((string) ($res3['error'] ?? ''), 'If you do not see a place to upload one of these, please reload this page and try again.'), [$code3, $res3]);
 $check('a refused application leaves no request, application, document record, history, notification or file', $snapshot() === $before, [$before, $snapshot()]);
 [$code, $res, $singleMissing] = $apply(null, false, ['requesterId', 'requesterIdBack', 'ownerId', 'ownerIdBack']);
