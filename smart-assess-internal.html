@@ -3258,7 +3258,7 @@ function renderDocCheckDetail(x){
   if(!finished){
     var title = {waiting:'Waiting to be checked', running:'Reading the documents…', failed:'The automatic check could not finish', none:'Not checked yet',
       before:'Not checked automatically', off:'Automatic check not enabled'}[st] || m[0];
-    var sub = st==='waiting' ? 'The automatic check runs in the background. Reload this page later to see its summary.'
+    var sub = st==='waiting' ? 'The automatic check runs in the background. This page shows its summary on its own when it finishes.'
       : st==='running' ? 'The uploaded documents are being read and compared with the request.'
       : st==='failed' ? 'Review the documents below yourself, or run the check again.'
       : st==='none' ? 'No automatic check has been run for this request. Review the documents below yourself.'
@@ -5485,6 +5485,33 @@ function init(){
     var changed = publishDueAnnouncements();
     if(changed || (lastVisibleKey && key!==lastVisibleKey)) render();
     lastVisibleKey = key;
+  }, 15000);
+  // Document Review: while an automatic check is waiting or running, read this page's data again every
+  // 15 s (the same page, so the same access rules) and show finished results without a reload.
+  var aiRefreshBusy = false;
+  setInterval(function(){
+    var waiting = function(r){ return r.ai && (r.ai.status==='pending' || r.ai.status==='processing'); };
+    if(aiRefreshBusy || document.hidden || state.view!=='document-check' || state.modal
+      || !(state.docRequests||[]).concat(state.landRequests||[]).some(waiting)) return;
+    aiRefreshBusy = true;
+    fetch(location.pathname + location.search, {credentials:'same-origin', cache:'no-store'})
+      .then(function(res){ return res.ok ? res.text() : ''; })
+      .then(function(html){
+        var marker = 'window.SMART_ASSESS_PAGE=', start = html.indexOf(marker), end = start<0 ? -1 : html.indexOf(';<\/script>', start);
+        if(end<0) return;
+        var fresh = JSON.parse(html.slice(start + marker.length, end)), changed = false;
+        ['docRequests','landRequests'].forEach(function(list){
+          var byId = {};
+          (fresh[list]||[]).forEach(function(r){ byId[r.id] = r; });
+          (state[list]||[]).forEach(function(r){
+            var f = byId[r.id];
+            if(f && JSON.stringify(f.ai)!==JSON.stringify(r.ai)){ r.ai = f.ai; r.aiEligibility = f.aiEligibility; changed = true; }
+          });
+        });
+        if(changed && state.view==='document-check' && !state.modal) render();
+      })
+      .catch(function(){})
+      .then(function(){ aiRefreshBusy = false; });
   }, 15000);
 }
 init();
