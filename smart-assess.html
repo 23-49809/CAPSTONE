@@ -1387,7 +1387,7 @@ function setDocItems(fd, items){
   fd.purpose = fd.documentRequests.length ? fd.documentRequests[0].purpose : '';
 }
 function validateStep2(flow, fd, errors){
-  if(flow==='docreq'){  } else if(flow==='docreq'){
+  if(flow==='docreq'){
     // Every document needs a type and a purpose; the same document cannot be chosen twice.
     const seen = {};
     docItems(fd).forEach(function(it, i){
@@ -1450,6 +1450,12 @@ function validateUploads(flow, fd, errors){
   getRequirementChecklist(flow, fd).forEach(function(item){
     if(item.status==='missing') errors[item.key] = item.label+' upload is required.';
     else if(item.status==='flagged') errors[item.key] = 'This file cannot be accepted here. Upload a '+fileTypesFor(item.key)+' file smaller than '+(Math.floor(uploadLimitBytes() / (1024*1024)) || 5)+' MB.';
+  });
+  // The same photo chosen for both sides (same name and size) is not the back of the ID.
+  idFrontKeys(fd).forEach(function(front){
+    const a = fd.files[front], b = fd.files[ID_BACK_KEYS[front]];
+    if(a && b && !errors[ID_BACK_KEYS[front]] && a.name===b.name && a.size===b.size)
+      errors[ID_BACK_KEYS[front]] = 'This is the same photo as the front side. Upload a photo of the back of the ID.';
   });
 }
 function getAdvisory(flow, fd){
