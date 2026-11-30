@@ -147,6 +147,18 @@ $check('refused both ways: the document is reported as not read and the job stil
     ($result['documents'][0]['ocr_status'] ?? '') === 'failed', $result['documents'][0] ?? null);
 $transcript = "TAX DECLARATION OF REAL PROPERTY\nOwner: DELA CRUZ, JUAN";
 
+// 6a2. No title in the first reading: one more key-lines reading, and the rules see both.
+$transcript = static fn (array $request): array => [200, json_encode(['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' =>
+    str_contains($request['contents'][0]['parts'][1]['text'], 'copy only these printed lines')
+        ? "CERTIFICATION\nNO IMPROVEMENT" : "TO WHOM IT MAY CONCERN:\nThis is to certify that the property has no improvement."]]]]]])];
+$calls = [];
+$result = $client->analyze($job([$doc('certNoImprovement', 'image/png')]));
+$check('a first reading without a title gets a key-lines reading, and the title is then found',
+    in_array('certification_no_improvement', $result['documents'][0]['kind_evidence'] ?? [], true)
+    && count(array_filter($calls, static fn (array $c): bool => isset($c['request']['contents'][0]['parts'][0]['inline_data']))) === 2,
+    $result['documents'][0] ?? null);
+$transcript = "TAX DECLARATION OF REAL PROPERTY\nOwner: DELA CRUZ, JUAN";
+
 // 6b. A model without "thinking" (Flash Lite) refuses thinkingConfig: retried without it, once per client.
 $liteCalls = [];
 $lite = GeminiWorkerClient::forClient(new GeminiClient($key, 'gemini-3.5-flash-lite', 120,

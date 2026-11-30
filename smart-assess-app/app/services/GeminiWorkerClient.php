@@ -91,12 +91,17 @@ final class GeminiOcr
             return ['success' => false, 'text' => '', 'error_code' => 'unsupported_file', 'pages_processed' => 0, 'extraction_method' => null];
         }
         try {
-            $text = $this->gemini->transcribe($bytes, self::MIME[$extension], $this->seconds);
+            $text = self::plain($this->gemini->transcribe($bytes, self::MIME[$extension], $this->seconds));
+            // No title or issuer found in the first reading (Flash Lite varies between reads): read once more,
+            // asking only for the title and key lines, and give the rules both readings.
+            if ($text !== '' && DocumentAnalysis::kindEvidence($text) === []) {
+                $second = self::plain($this->gemini->transcribe($bytes, self::MIME[$extension], $this->seconds, true));
+                $text = $second === '' ? $text : $second . "\n" . $text;
+            }
         } catch (RuntimeException $exception) {
             // Gemini down or over quota: the whole job is retried later instead of marking the file unreadable.
             throw new RuntimeException($exception->getMessage() === 'ollama_timeout' ? 'model_timeout' : 'model_unavailable');
         }
-        $text = self::plain($text);
         return [
             'success' => $text !== '',
             'text' => $text,

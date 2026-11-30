@@ -85,9 +85,9 @@ TXT;
      *
      * @throws RuntimeException ollama_timeout | ollama_unavailable | ollama_invalid_json
      */
-    public function transcribe(string $bytes, string $mime, ?int $timeoutSeconds = null): string
+    public function transcribe(string $bytes, string $mime, ?int $timeoutSeconds = null, bool $keyLinesOnly = false): string
     {
-        foreach ([self::TRANSCRIBE_PROMPT, self::KEY_LINES_PROMPT] as $prompt) {
+        foreach ($keyLinesOnly ? [self::KEY_LINES_PROMPT] : [self::TRANSCRIBE_PROMPT, self::KEY_LINES_PROMPT] as $prompt) {
             try {
                 $text = $this->generate([
                     'contents' => [['role' => 'user', 'parts' => [
