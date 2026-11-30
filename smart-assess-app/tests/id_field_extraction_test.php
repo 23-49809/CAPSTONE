@@ -33,8 +33,9 @@ foreach (IdDocumentTypes::NAME_ONLY_TYPES as $kind) {
     $registryOk = $registryOk && isset(DocumentAnalysis::ID_KINDS[$kind]) && isset(DocumentAnalysis::KIND_EVIDENCE[$kind]) && IdDocumentTypes::type($kind) !== null;
 }
 $check('registry: every type has its title patterns, and its required, name, identifying and expiry fields among its own fields', $registryOk);
-$check('registry: the seven main types have full layouts; seven more are recognised with name-only reading', count(IdDocumentTypes::TYPES) === 7
-    && array_keys(IdDocumentTypes::TYPES) === ['philsys_national_id', 'passport', 'drivers_license', 'umid', 'sss_id', 'philhealth_id', 'postal_id'] && count(IdDocumentTypes::NAME_ONLY_TYPES) === 7);
+$check('registry: eight types have full layouts; six more are recognised with name-only reading', count(IdDocumentTypes::TYPES) === 8
+    && array_keys(IdDocumentTypes::TYPES) === ['philsys_national_id', 'passport', 'drivers_license', 'umid', 'sss_id', 'philhealth_id', 'postal_id', 'senior_citizen_id']
+    && count(IdDocumentTypes::NAME_ONLY_TYPES) === 6 && array_intersect(array_keys(IdDocumentTypes::TYPES), IdDocumentTypes::NAME_ONLY_TYPES) === []);
 $check('registry: a school or company ID and an unknown ID have no layout (never treated as a government ID)', IdDocumentTypes::type('school_or_company_id') === null && IdDocumentTypes::type('other_id') === null);
 
 // ---- Fictional texts as OCR reads them ----
@@ -417,6 +418,13 @@ $check('stray marks: letters at the start of a value are never dropped ("de la C
 $noisyCheck = DocumentAnalysis::idCheck($x($noisy()), 'good', true, '', false);
 $check('worker v5 states for a noisy National ID: type confirmed and the name grounded, states only', ($noisyCheck['type_state'] ?? '') === 'confirmed'
     && !preg_match('/1990-01-01|JANUARY|1234/', (string) json_encode($noisyCheck)), $noisyCheck);
+
+// ---- Senior Citizen ID (OSCA card, Mabini layout; fictional) ----
+$senior = $x("Republic of the Philippines\nOFFICE OF THE SENIOR CITIZEN AFFAIRS\nMUNICIPALITY OF MABINI\nJUAN TEST SANTOS DELA CRUZ\nName\nPoblacion, Mabini, Batangas\nAddress\nControl No. M-1234");
+$check('Senior Citizen ID: its control number confirms the type; no name is read from its fields (the model\'s name is used)',
+    ($senior['type'] ?? '') === 'senior_citizen_id' && ($senior['type_state'] ?? '') === 'confirmed' && ($senior['fields']['control_number']['value'] ?? '') === 'M-1234'
+    && array_key_exists('name', $senior) && $senior['name'] === null, $senior);
+$check('Senior Citizen ID: a letter that only mentions senior citizens is not a confirmed ID', ($x("Discounts for senior citizens apply.\nPlease bring your ID.")['type_state'] ?? '') !== 'confirmed');
 
 $failed = 0;
 foreach ($results as [$passed, $name, $detail]) {
