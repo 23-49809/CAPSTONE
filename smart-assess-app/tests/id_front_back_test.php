@@ -161,7 +161,7 @@ $script = 'function esc(s){ return String(s==null?"":s).replace(/[&<>"\']/g,func
     . $fn('dcNameHtml') . $between($internal, 'var DC_DIGIT_LETTERS', 'function dcNameParts(') . $fn('dcNameParts') . $fn('dcEditDistance') . $fn('dcNameCompare')
     . $fn('dcImportantIssues')
     . $between($internal, 'var DC_VERDICT = {', 'function dcContext(r){') . $fn('dcContext') . $fn('dcUnread') . $fn('dcCheck') . $fn('dcKindCheck') . $fn('dcKindCheckTitles') . $fn('dcNameCheck')
-    . $between($internal, 'var DC_LAND_DOCUMENTS', 'function dcDocChecks(') . $fn('dcDocChecks') . $fn('dcAllPassed') . $fn('dcRequestChecks') . $fn('dcChecksHtml') . $fn('drDocCard')
+    . $between($internal, 'var DC_LAND_DOCUMENTS', 'function dcDocChecks(') . $fn('dcDocChecks') . $between($internal, 'var DC_VALIDITY', 'function dcAllPassed(') . $fn('dcAllPassed') . $fn('dcRequestChecks') . $fn('dcChecksHtml') . $fn('drDocCard')
     . 'var files = ' . json_encode($files) . '; var ai = ' . json_encode($ai) . ';'
     . 'var details = {firstName:"Rosa", middleName:"", lastName:"Fictional", isOwner:true, arpNumber:""};'
     . 'var out = {};'

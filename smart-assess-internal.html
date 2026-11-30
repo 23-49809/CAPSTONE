@@ -3206,7 +3206,7 @@ function renderDocumentCheck(acct){
       // Same rule as the detail page's headline and this row's state (dcAllPassed).
       var notCorrect = checks.filter(function(c){ return c.verdict!=='correct'; }).map(function(c){ return c.name+': '+DC_VERDICT[c.verdict]; }).join(', ');
       var found = finished ? (!checks.length ? 'No automatic checks apply' : (notCorrect || (dcAllPassed(checks, x.kind) ? 'All checks correct'
-          : 'Only '+checks.length+' of '+DC_LAND_DOCUMENTS+' required documents were checked'))) : (ai && ai.error ? ai.error : '—');
+          : 'Only '+dcLandDocCount(checks)+' of '+DC_LAND_DOCUMENTS+' required documents were checked'))): (ai && ai.error ? ai.error : '—');
       var review = ai && ai.reviewed ? 'Reviewed by '+esc(ai.reviewedBy||'Staff')+(ai.reviewedAt ? '<div class="cell-sub">'+esc(fmtDateTime(ai.reviewedAt))+'</div>' : '')
         : (finished ? 'Not reviewed' : '—');
       // The whole row opens the check (Enter/Space too, like the dashboard rows).
@@ -3298,7 +3298,7 @@ function renderDocCheckDetail(x){
   var headline = !cardChecks.length ? '<strong>No automatic checks apply to these uploads</strong>'
     : (dcAllPassed(cardChecks, x.kind)
         ? '<strong>All checks passed: '+(x.kind==='doc' ? 'Name Match and ID Type are correct' : 'all five required documents were identified')+'</strong>'
-        : '<strong>'+(attention.length || DC_LAND_DOCUMENTS-cardChecks.length)+' of '+(x.kind==='land' ? Math.max(cardChecks.length, DC_LAND_DOCUMENTS) : cardChecks.length)+' checks need attention</strong>');
+        : '<strong>'+(attention.length || DC_LAND_DOCUMENTS-dcLandDocCount(cardChecks))+' of '+(x.kind==='land' ? cardChecks.length+Math.max(0, DC_LAND_DOCUMENTS-dcLandDocCount(cardChecks)) : cardChecks.length)+' checks need attention</strong>');
   var counts = {};
   cardChecks.forEach(function(c){ counts[c.verdict] = (counts[c.verdict]||0)+1; });
   var tally = ['correct','mismatch','possible','issue','missing','unable'].filter(function(v){ return counts[v]; }).map(function(v){ return counts[v]+' '+DC_VERDICT[v].toLowerCase(); }).join(' · ');
@@ -3444,14 +3444,14 @@ function dcNameCheck(d, ctx){
   if(d.id_check && d.id_check.name_state==='incomplete') return dcCheck(name, 'issue', detected, 'It matches, but the name read may be incomplete: only a last name and one given name were read, so a middle name may be missing. Check the full name on the original.');
   return dcCheck(name, 'correct', detected, 'The name read from the ID matches the submitted name.');
 }
-/* The checks one uploaded document gets. Document Request: Name Match and ID Type on the ID(s), nothing
-   else. Land Transfer: the five required documents only; the ID is still required with the application
-   but is not part of its Document Check. */
+/* The checks one uploaded document gets. Both types: Name Match and ID Type on the ID(s). Land Transfer
+   also: Document identification (and Validity) of the five required documents. */
 var DC_LAND_DOCUMENTS = 5;
+function dcLandDocCount(checks){ return checks.filter(function(c){ return c.name==='Document identification'; }).length; }
 function dcDocChecks(d, ctx, kind){
   var check = d.check || DC_SLOT_CHECK[d.key] || 'none';
-  if(kind==='land') return check==='document' ? [dcKindCheck(d, false)].concat(dcValidityCheck(d, ctx)) : [];
   if(check==='id') return [dcNameCheck(d, ctx), dcKindCheck(d, true, ctx)];
+  if(kind==='land' && check==='document') return [dcKindCheck(d, false)].concat(dcValidityCheck(d, ctx));
   return [];
 }
 /* Validity of dated Land Transfer documents (office rules, server: DocumentAnalysis::VALIDITY). */
@@ -3468,7 +3468,7 @@ function dcValidityCheck(d, ctx){
 /* All checks passed: every check Correct (a Land Transfer: all five required documents identified). */
 function dcAllPassed(checks, kind){
   if(!checks.length || !checks.every(function(c){ return c.verdict==='correct'; })) return false;
-  return kind!=='land' || checks.filter(function(c){ return c.name!=='Validity'; }).length===DC_LAND_DOCUMENTS;
+  return kind!=='land' || dcLandDocCount(checks)===DC_LAND_DOCUMENTS;
 }
 /* Every check of a request (finished automatic check only), for the list page and its state. */
 function dcRequestChecks(r, kind){
@@ -3551,8 +3551,7 @@ function drDocCard(r, d, f, ctx, checks){
   }
   var attention = checks.filter(function(c){ return c.verdict!=='correct'; }).length;
   var body = checks.length ? '<div class="dr-problems"><h4 class="dr-sub">Checks</h4>'+dcChecksHtml(checks)+'</div>'
-    : '<p class="cell-sub">'+(!uploaded ? 'Not uploaded.' : (ctx.kind==='land' && (d.check || DC_SLOT_CHECK[d.key])==='id'
-        ? 'Required with the application, but not part of the Land Transfer Document Check. Inspect the original.' : 'Not checked automatically. Inspect the original.'))+'</p>';
+    : '<p class="cell-sub">'+(!uploaded ? 'Not uploaded.' : 'Not checked automatically. Inspect the original.')+'</p>';
   return '<article class="dr-doc'+(attention ? ' has-issues' : '')+'">'+head
     + '<div class="dr-doc-body">'+preview
       + '<div class="dr-info">'+body+(facts.length ? '<dl class="dc-facts dr-facts">'+facts.map(function(fx){ return '<div><dt>'+fx[0]+'</dt><dd>'+fx[1]+'</dd></div>'; }).join('')+'</dl>' : '')+idTypeHint+'</div></div></article>';
