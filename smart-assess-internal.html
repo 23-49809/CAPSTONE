@@ -3304,7 +3304,7 @@ function renderDocCheckDetail(x){
       + '<div><h1>Document Review</h1><p><span class="mono">'+esc(r.id)+'</span> &middot; '+esc(r.applicant)+' &middot; '+esc(x.type||'')+'</p></div></div>'
     + '<div class="page-head-actions">'
       // Scan with AI: queues the automatic check (again); the page then shows its progress and result on its own.
-      + (elig.eligible && st!=='waiting' && st!=='running' ? '<button type="button" class="btn btn-primary btn-sm" data-action="ai-requeue" data-ref="'+esc(r.id)+'">'+ic('sparkles','16px')+' '+(ai ? 'Scan with AI again' : 'Scan with AI')+'</button>' : '')
+      + (elig.eligible && st!=='waiting' && st!=='running' ? '<button type="button" class="btn btn-primary btn-sm" data-action="ai-requeue" data-kind="'+esc(x.kind)+'" data-ref="'+esc(r.id)+'">'+ic('sparkles','16px')+' '+(ai ? 'Scan with AI again' : 'Scan with AI')+'</button>' : '')
       + '<button type="button" class="btn btn-outline btn-sm" data-action="view-'+x.kind+'-req" data-id="'+esc(r.id)+'">View Requirements</button></div></div>';
   var fileByKey = {};
   (r.files||[]).forEach(function(f){ if(f.key) fileByKey[f.key] = f; });
@@ -3364,7 +3364,7 @@ function renderDocCheckDetail(x){
     + '<div class="dc-results-foot"><p class="cell-sub dc-review-note">'+(ai.reviewed ? '' : 'Open every original that can be opened before marking as reviewed; the server checks that you have. Opening is recorded, not proof of inspection.')+'</p>'
       + '<div class="dc-actions">'
         + (ai.reviewed ? '<span class="cell-sub">Reviewed by '+esc(ai.reviewedBy||'Staff')+(ai.reviewedAt ? ' on '+esc(fmtDateTime(ai.reviewedAt)) : '')+'</span>'
-          : '<button type="button" class="btn btn-primary btn-sm" data-action="ai-mark-reviewed" data-ref="'+esc(r.id)+'">Mark as reviewed</button>')
+          : '<button type="button" class="btn btn-primary btn-sm" data-action="ai-mark-reviewed" data-kind="'+esc(x.kind)+'" data-ref="'+esc(r.id)+'">Mark as reviewed</button>')
       + '</div></div>'
   + '</section>';
   return html + docCheckDisclaimer();
@@ -5517,6 +5517,12 @@ function init(){
     var t = e.target, box = t && t.classList && t.classList.contains('dr-img') ? t.closest('.dr-preview') : null;
     if(box) box.outerHTML = '<div class="dr-preview is-off">This file could not be loaded. It may be missing from storage. Use Open.</div>';
   }, true);
+  // After Scan with AI or Mark as reviewed (the page reloads), reopen that request's review.
+  try {
+    var reopen = JSON.parse(sessionStorage.getItem('saDocCheckRef') || 'null');
+    sessionStorage.removeItem('saDocCheckRef');
+    if(reopen && reopen.id && state.view==='document-check') state.docCheckRef = {kind:String(reopen.kind), id:String(reopen.id)};
+  } catch(e) {}
   render();
   updateProcessingTimers();
   setInterval(updateProcessingTimers, 1000);

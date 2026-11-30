@@ -540,6 +540,12 @@
       // AI document check (Staff only; the server checks the role).
       event.preventDefault();
       event.stopImmediatePropagation();
+      // The page reloads after the change: reopen this request's review instead of the list.
+      try {
+        if (internalAction.getAttribute('data-kind')) {
+          sessionStorage.setItem('saDocCheckRef', JSON.stringify({ kind: internalAction.getAttribute('data-kind'), id: internalAction.getAttribute('data-ref') }));
+        }
+      } catch (error) { /* storage blocked: the list opens instead */ }
       internalSuccess(actionName === 'ai-requeue' ? 'ai_verification_requeue' : 'ai_verification_reviewed', {
         reference: internalAction.getAttribute('data-ref')
       });
