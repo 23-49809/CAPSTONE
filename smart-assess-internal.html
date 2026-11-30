@@ -3345,6 +3345,7 @@ function dcContext(r){
   var det = r.details || null;
   return {
     det: det,
+    findings: (r.ai && r.ai.findings) || [],
     // The requester's own ID: their ID when they are the owner, the representative's ID otherwise. The
     // submitted name is the requester's, so only that ID's name is compared with it.
     ownIdKey: det ? (det.isOwner ? 'ownerId' : 'requesterId') : null,
@@ -3449,14 +3450,25 @@ function dcNameCheck(d, ctx){
 var DC_LAND_DOCUMENTS = 5;
 function dcDocChecks(d, ctx, kind){
   var check = d.check || DC_SLOT_CHECK[d.key] || 'none';
-  if(kind==='land') return check==='document' ? [dcKindCheck(d, false)] : [];
+  if(kind==='land') return check==='document' ? [dcKindCheck(d, false)].concat(dcValidityCheck(d, ctx)) : [];
   if(check==='id') return [dcNameCheck(d, ctx), dcKindCheck(d, true, ctx)];
   return [];
+}
+/* Validity of dated Land Transfer documents (office rules, server: DocumentAnalysis::VALIDITY). */
+var DC_VALIDITY = {taxClearance:'current year only', certNoImprovement:'6 months from issue', ctcTdOrTitle:'6 months from certification'};
+function dcIsValidityFinding(f){ return f.field==='date' && f.source==='rule' && /may no longer be valid|validity could not be checked/.test(f.explanation||''); }
+function dcValidityCheck(d, ctx){
+  var rule = DC_VALIDITY[d.key];
+  if(!rule) return [];
+  var f = (ctx.findings||[]).filter(function(x){ return dcIsValidityFinding(x) && (x.keys||[]).indexOf(d.key)>-1; })[0];
+  if(f) return [dcCheck('Validity', f.category==='cannot_verify' ? 'unable' : 'possible', f.category==='cannot_verify' ? 'No date read' : 'Possibly expired', f.explanation)];
+  if(d.readability!=='good') return [dcCheck('Validity', 'unable', '', 'The text was not read clearly enough to check the date. Check it on the original ('+rule+').')];
+  return [dcCheck('Validity', 'correct', 'Within validity', 'The latest date read from the document is within the office\'s validity ('+rule+').')];
 }
 /* All checks passed: every check Correct (a Land Transfer: all five required documents identified). */
 function dcAllPassed(checks, kind){
   if(!checks.length || !checks.every(function(c){ return c.verdict==='correct'; })) return false;
-  return kind!=='land' || checks.length===DC_LAND_DOCUMENTS;
+  return kind!=='land' || checks.filter(function(c){ return c.name!=='Validity'; }).length===DC_LAND_DOCUMENTS;
 }
 /* Every check of a request (finished automatic check only), for the list page and its state. */
 function dcRequestChecks(r, kind){
@@ -3628,6 +3640,7 @@ function dcImportantIssues(ai){
   var seen = {}, unread = {}, issues = [], staffOnly = [], vague = 0;
   list.forEach(function(f){
     var docs = (f.documents||[]).slice();
+    if(dcIsValidityFinding(f)) return;   // shown on the document's own card (Validity)
     if(f.category==='cannot_verify'){
       (docs.length ? docs : ['the documents']).forEach(function(d){ if(staffOnly.indexOf(d)===-1) staffOnly.push(d); });
       return;

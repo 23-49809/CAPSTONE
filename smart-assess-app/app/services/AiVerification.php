@@ -1033,6 +1033,7 @@ final class AiVerification
                     'category' => (string) ($f['category'] ?? ''),
                     'field' => (string) ($f['field'] ?? ''),
                     'documents' => array_values(array_map('strval', (array) ($f['document_labels'] ?? []))),
+                    'keys' => array_values(array_map('strval', (array) ($f['document_keys'] ?? []))),
                     'explanation' => (string) ($f['explanation'] ?? ''),
                     'evidence' => (string) ($f['evidence'] ?? ''),
                     'source' => (string) ($f['source'] ?? ''),
