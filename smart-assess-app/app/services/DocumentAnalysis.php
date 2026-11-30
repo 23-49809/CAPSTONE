@@ -191,10 +191,10 @@ final class DocumentAnalysis
         'extrajudicial_settlement' => ['/^[ \t]*(?:DEED\s+OF\s+)?EXTRA-?\s*JUDICIAL\s+SETTLEMENT\b[^\n]{0,60}$/m'],
         'special_power_of_attorney' => ['/^[ \t]*SPECIAL\s+POWER\s+OF\s+ATTORNEY[ \t]*$/m'],
         'vicinity_map' => ['/^[ \t]*(?:VICINITY|LOCATION)\s+MAP\b[^\n]{0,30}$/m'],
-        'certification_no_improvement' => [['/^[ \t]*CERTIFICATI(?:ON|E)\b[^\n]{0,40}$/m', '/\bNO\s+(?:EXISTING\s+)?IMPROVEMENTS?\b/']],
+        'certification_no_improvement' => [['/^[ \t]*CERTIFICAT(?:ION|E)\b[^\n]{0,40}$/m', '/\bNO\s+(?:EXISTING\s+)?IMPROVEMENTS?\b/']],
         // Mabini's Municipal Treasurer issues it as a "Certificate of Non-Delinquency" (OCR may split the hyphen).
         'tax_clearance' => ['/^[ \t]*(?:REAL\s+PROPERTY\s+)?TAX\s+CLEARANCE\b[^\n]{0,30}$/m',
-            '/^[ \t]*CERTIFICATI(?:ON|E)\s+OF\s+NON\s*-?\s*DELINQUENCY\b[^\n]{0,30}$/m'],
+            '/^[ \t]*CERTIFICAT(?:ION|E)\s+OF\s+NON\s*-?\s*DELINQUENCY\b[^\n]{0,30}$/m'],
         'barangay_clearance' => ['/^[ \t]*BARANGAY\s+CLEARANCE\b[^\n]{0,30}$/m'],
         'birth_certificate' => ['/^[ \t]*CERTIFICATE\s+OF\s+LIVE\s+BIRTH\b[^\n]{0,30}$/m'],
         'community_tax_certificate' => ['/^[ \t]*COMMUNITY\s+TAX\s+CERTIFICATE\b[^\n]{0,30}$/m'],
