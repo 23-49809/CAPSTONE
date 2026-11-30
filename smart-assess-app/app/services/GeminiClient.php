@@ -97,7 +97,8 @@ TXT;
         $request = [
             'systemInstruction' => ['parts' => [['text' => $system]]],
             'contents' => [['role' => 'user', 'parts' => [['text' => $user]]]],
-            'generationConfig' => ['temperature' => $temperature, 'maxOutputTokens' => 4096,
+            // No "thinking": the rules decide, the model only reads and labels; thinking made answers exceed the time limit.
+            'generationConfig' => ['temperature' => $temperature, 'maxOutputTokens' => 4096, 'thinkingConfig' => ['thinkingBudget' => 0],
                 'responseMimeType' => 'application/json', 'responseJsonSchema' => $schema],
         ];
         try {
@@ -192,6 +193,7 @@ TXT;
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         curl_close($curl);
         if ($error === CURLE_OPERATION_TIMEDOUT) {
+            self::log('no answer within ' . $timeout . ' s (' . (str_contains($body, '"inline_data"') ? 'reading a document' : 'analysis') . ')');
             throw new RuntimeException('ollama_timeout');
         }
         if ($response === false || $error !== 0) {

@@ -36,7 +36,7 @@ final class GeminiWorkerClient
         if ($seconds < 60 || $seconds > AiDocumentWorker::MAX_BUDGET_SECONDS) {
             throw new InvalidArgumentException('SMART_ASSESS_GEMINI_JOB_SECONDS must be between 60 and ' . AiDocumentWorker::MAX_BUDGET_SECONDS . '.');
         }
-        return self::forClient(GeminiClient::fromKeyFile($keyFile, $model, 120), $stateDirectory, $seconds);
+        return self::forClient(GeminiClient::fromKeyFile($keyFile, $model, 240), $stateDirectory, $seconds);
     }
 
     public static function forClient(GeminiClient $gemini, string $stateDirectory, int $jobSeconds = 600): self
@@ -45,7 +45,7 @@ final class GeminiWorkerClient
         $chat = static fn (string $system, string $user, array $schema, float $temperature, ?int $timeout = null): mixed
             => $gemini->chatJson($system, $user, $schema, $temperature, $timeout);
         $worker = new AiDocumentWorker($stateDirectory, $ocrFactory, $chat, $gemini->model(), null, $gemini->model(),
-            16_000, $jobSeconds, 120);
+            16_000, $jobSeconds, 240);
         return new self($worker, $jobSeconds);
     }
 
