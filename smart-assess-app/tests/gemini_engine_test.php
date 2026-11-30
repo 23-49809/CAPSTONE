@@ -135,7 +135,7 @@ $GLOBALS['rejectSchema'] = false;
 
 // 6a. RECITATION (refused verbatim copy): asked again for the key lines only; refused twice = not read.
 $recite = static fn (): array => [200, json_encode(['candidates' => [['finishReason' => 'RECITATION', 'content' => ['parts' => []]]]])];
-$transcript = static fn (array $request): array => str_contains($request['contents'][0]['parts'][1]['text'], 'copy only these lines')
+$transcript = static fn (array $request): array => str_contains($request['contents'][0]['parts'][1]['text'], 'copy only these printed lines')
     ? [200, json_encode(['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => "TAX DECLARATION OF REAL PROPERTY\nTD/ARP No. 14-0030-00613"]]]]]])]
     : $recite();
 $result = $client->analyze($job([$doc('taxDeclaration', 'image/png')]));
@@ -158,6 +158,25 @@ $lite = GeminiWorkerClient::forClient(new GeminiClient($key, 'gemini-3.5-flash-l
 $result = $lite->analyze($job([$doc('taxDeclaration', 'image/png')]));
 $check('thinkingConfig refused: the document is read and analysed without it, and it is not sent again',
     ($result['model']['status'] ?? '') === 'ok' && ($result['documents'][0]['ocr_status'] ?? '') === 'ok' && $liteCalls === [true, false, false], $liteCalls);
+
+// 6c. Gemini's Markdown and " | " joins are removed so the heading rules still match.
+$check('a bold heading split over two lines is a Certification of No Improvement',
+    in_array('certification_no_improvement', DocumentAnalysis::kindEvidence(GeminiOcr::plain("**CERTIFICATION**\n**NO IMPROVEMENT**\nTO WHOM IT MAY CONCERN:")), true));
+$check('a title joined to a table cell with " | " is a Tax Declaration',
+    in_array('tax_declaration', DocumentAnalysis::kindEvidence(GeminiOcr::plain("TAX DECLARATION OF REAL PROPERTY | MUNICIPAL COPY\nTD/ARP No. 14-0030-00613")), true));
+$check('a Markdown heading mark and bullets are removed', GeminiOcr::plain("# VICINITY MAP\n- OWNER: X") === "VICINITY MAP\nOWNER: X");
+
+// 6d. Deed heading vs transfer type.
+$deed = static fn (array $kinds): array => ['documents' => [['key' => 'notarialDeed', 'kind_evidence' => $kinds]]];
+$flag = DocumentAnalysis::deedTypeFindings('Sale', $deed(['deed_of_donation', 'other_deed']));
+$check('a Sale with a deed headed Deed of Donation is flagged as a possible inconsistency',
+    count($flag) === 1 && $flag[0]['category'] === 'possible_inconsistency' && $flag[0]['document_keys'] === ['notarialDeed'], $flag);
+$check('matching deeds and unknown types are not flagged',
+    DocumentAnalysis::deedTypeFindings('Sale', $deed(['deed_of_sale'])) === []
+    && DocumentAnalysis::deedTypeFindings('Donation', $deed(['deed_of_donation'])) === []
+    && DocumentAnalysis::deedTypeFindings('Sale', $deed([])) === []
+    && DocumentAnalysis::deedTypeFindings('Inheritance', $deed(['deed_of_sale'])) === []);
+$check('a Donation with a deed headed Deed of Sale is flagged', count(DocumentAnalysis::deedTypeFindings('Donation', $deed(['deed_of_sale']))) === 1);
 
 // 7. Settings.
 $check('a malformed API key is refused', $errorOf(static fn () => new GeminiClient('short')) !== ''

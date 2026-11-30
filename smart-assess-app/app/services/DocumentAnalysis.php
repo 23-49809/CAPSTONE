@@ -1570,6 +1570,33 @@ PROMPT;
         return trim((string) preg_replace('/\n\s*\n+/u', "\n", $text));
     }
 
+    /**
+     * Land Transfer: the deed's own heading must match the transfer type the applicant chose (a Sale
+     * needs a Deed of Sale, a Donation a Deed of Donation). Only a heading of the OTHER deed, with none
+     * of the expected one, is flagged; a missing or unread heading is left to the identification check.
+     *
+     * @param array $worker a validated worker result (DocumentAnalysis::validateWorkerResult())
+     * @return list<array> findings
+     */
+    public static function deedTypeFindings(string $transferType, array $worker): array
+    {
+        $type = mb_strtolower($transferType);
+        [$expected, $other, $expectedLabel, $otherLabel] = match (true) {
+            str_contains($type, 'donation') => ['deed_of_donation', 'deed_of_sale', 'Deed of Donation', 'Deed of Sale'],
+            str_contains($type, 'sale') => ['deed_of_sale', 'deed_of_donation', 'Deed of Sale', 'Deed of Donation'],
+            default => [null, null, '', ''],
+        };
+        foreach ($expected === null ? [] : $worker['documents'] as $document) {
+            $kinds = $document['key'] === 'notarialDeed' ? ($document['kind_evidence'] ?? []) : [];
+            if (in_array($other, $kinds, true) && !in_array($expected, $kinds, true)) {
+                return [self::finding('possible_inconsistency', 'document_type', ['notarialDeed'],
+                    'The application is a ' . ucfirst($type) . ', but the uploaded deed is headed ' . $otherLabel . ', not '
+                    . $expectedLabel . '. Check that the right deed was uploaded or that the transfer type is correct.', '', 'rule')];
+            }
+        }
+        return [];
+    }
+
     public static function finding(string $category, string $field, array $keys, string $explanation, string $evidence, string $source): array
     {
         return [

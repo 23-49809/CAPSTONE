@@ -96,6 +96,7 @@ final class GeminiOcr
             // Gemini down or over quota: the whole job is retried later instead of marking the file unreadable.
             throw new RuntimeException($exception->getMessage() === 'ollama_timeout' ? 'model_timeout' : 'model_unavailable');
         }
+        $text = self::plain($text);
         return [
             'success' => $text !== '',
             'text' => $text,
@@ -103,5 +104,17 @@ final class GeminiOcr
             'pages_processed' => 1,
             'extraction_method' => $extension === 'pdf' ? 'rasterized_ocr' : 'image_ocr',
         ];
+    }
+
+    /**
+     * Gemini's answer as plain OCR-like text. The heading rules (DocumentAnalysis::KIND_EVIDENCE) need a
+     * title alone on its line, so Markdown emphasis, heading marks, bullets and " | " cell joins are removed.
+     */
+    public static function plain(string $text): string
+    {
+        $text = (string) preg_replace('/\*\*|__|`/', '', $text);
+        $text = (string) preg_replace('/^[ \t]*(?:#{1,6}|[-*\x{2022}])[ \t]+/mu', '', $text);
+        $text = (string) preg_replace('/[ \t]*\|[ \t]*/', "\n", $text);
+        return trim($text);
     }
 }

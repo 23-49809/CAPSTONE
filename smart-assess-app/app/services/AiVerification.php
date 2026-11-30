@@ -774,7 +774,9 @@ final class AiVerification
 
     private static function finish(PDO $pdo, array $job, array $built, array $worker, bool $requireLiveLease): array
     {
-        $result = DocumentAnalysis::classify($built['requirements'], $worker, $built['labels'], $built['application_findings']);
+        $transferType = (string) ($built['payload']['declared']['transfer_type'] ?? $built['declared']['transfer_type'] ?? '');
+        $result = DocumentAnalysis::classify($built['requirements'], $worker, $built['labels'],
+            [...$built['application_findings'], ...DocumentAnalysis::deedTypeFindings($transferType, $worker)]);
         // The model could not give a usable answer: keep what the rules found, and ask Staff to look.
         $status = $worker['model']['status'] === 'invalid_output' ? 'needs_manual_review' : 'completed';
         if ($status === 'needs_manual_review' && $result['outcome'] === DocumentAnalysis::OUTCOME_PASSED) {
