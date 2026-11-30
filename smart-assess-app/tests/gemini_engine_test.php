@@ -133,6 +133,18 @@ $check('a rejected schema is retried without responseJsonSchema, schema in the p
     && str_contains((string) $last['contents'][0]['parts'][0]['text'], 'JSON Schema'), $result['model'] ?? null);
 $GLOBALS['rejectSchema'] = false;
 
+// 6b. A model without "thinking" (Flash Lite) refuses thinkingConfig: retried without it, once per client.
+$liteCalls = [];
+$lite = GeminiWorkerClient::forClient(new GeminiClient($key, 'gemini-3.5-flash-lite', 120,
+    static function (string $url, array $headers, string $body, int $timeout) use (&$liteCalls, $transport): array {
+        $liteCalls[] = str_contains($body, 'thinkingConfig');
+        return str_contains($body, 'thinkingConfig') ? [400, '{"error":{"message":"Request contains an invalid argument."}}']
+            : $transport($url, $headers, $body, $timeout);
+    }, static function (int $s): void {}), $state, 600);
+$result = $lite->analyze($job([$doc('taxDeclaration', 'image/png')]));
+$check('thinkingConfig refused: the document is read and analysed without it, and it is not sent again',
+    ($result['model']['status'] ?? '') === 'ok' && ($result['documents'][0]['ocr_status'] ?? '') === 'ok' && $liteCalls === [true, false, false], $liteCalls);
+
 // 7. Settings.
 $check('a malformed API key is refused', $errorOf(static fn () => new GeminiClient('short')) !== ''
     && $errorOf(static fn () => new GeminiClient('AIza with spaces 0123456789')) !== '');

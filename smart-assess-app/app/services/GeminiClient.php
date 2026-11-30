@@ -27,6 +27,7 @@ TXT;
     /** @var Closure(string,array,string,int):array{0:int,1:string} */
     private readonly Closure $transport;
     private readonly Closure $sleep;
+    private bool $noThinking = false;
     /** Seconds to wait before each retry of a 429 / 5xx ("high demand" spikes are usually brief). */
     private const RETRY_DELAYS = [5, 15];
 
@@ -123,6 +124,9 @@ TXT;
 
     private function generate(array $request, ?int $timeoutSeconds): string
     {
+        if ($this->noThinking) {
+            unset($request['generationConfig']['thinkingConfig']);
+        }
         $timeout = $timeoutSeconds === null ? $this->timeoutSeconds : max(1, min($this->timeoutSeconds, $timeoutSeconds));
         $body = json_encode($request, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         foreach ([0, ...self::RETRY_DELAYS] as $delay) {
@@ -134,6 +138,11 @@ TXT;
             if ($status !== 429 && $status < 500) {
                 break;
             }
+        }
+        if ($status === 400 && isset($request['generationConfig']['thinkingConfig'])) {
+            // Models without "thinking" (Flash Lite) refuse thinkingConfig: drop it for this client from now on.
+            $this->noThinking = true;
+            return $this->generate($request, $timeoutSeconds);
         }
         if ($status === 400 && isset($request['generationConfig']['responseJsonSchema'])) {
             throw new RuntimeException('gemini_schema_rejected');
