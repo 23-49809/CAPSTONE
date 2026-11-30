@@ -178,6 +178,11 @@ $check('a title joined to a table cell with " | " is a Tax Declaration',
     in_array('tax_declaration', DocumentAnalysis::kindEvidence(GeminiOcr::plain("TAX DECLARATION OF REAL PROPERTY | MUNICIPAL COPY\nTD/ARP No. 14-0030-00613")), true));
 $check('a Markdown heading mark and bullets are removed', GeminiOcr::plain("# VICINITY MAP\n- OWNER: X") === "VICINITY MAP\nOWNER: X");
 
+$check('Mabini\'s "Certificate of Non-Delinquency" heading is a Tax Clearance (with or without the hyphen; a mention inside a sentence is not)',
+    in_array('tax_clearance', DocumentAnalysis::kindEvidence("Office of the Municipal Treasurer\nCERTIFICATE OF NON - DELINQUENCY\nThis is to certify"), true)
+    && in_array('tax_clearance', DocumentAnalysis::kindEvidence("Certification of Non-Delinquency"), true)
+    && !in_array('tax_clearance', DocumentAnalysis::kindEvidence("Attach a certificate of non-delinquency issued by the Treasurer for this application."), true));
+
 // 6d. Deed heading vs transfer type.
 $deed = static fn (array $kinds): array => ['documents' => [['key' => 'notarialDeed', 'kind_evidence' => $kinds]]];
 $flag = DocumentAnalysis::deedTypeFindings('Sale', $deed(['deed_of_donation', 'other_deed']));
