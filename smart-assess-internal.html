@@ -2966,7 +2966,14 @@ function renderStaffDashboard(acct){
   var hasMissingRequirements = function(r){ return r.checklist.some(function(item){ return item.submitted==='Missing'||item.validation==='Invalid'; }); };
   var incomplete = state.docRequests.filter(hasMissingRequirements).length + state.landRequests.filter(hasMissingRequirements).length;
   var readyRelease = state.docRequests.filter(function(r){ return r.status==='Out for Release'; }).length;
-  var newestDocs = state.docRequests.slice().sort(function(a,b){return b.submitted.localeCompare(a.submitted);}).slice(0,4);
+  // One row per multi-document application (its first document; the row says how many documents it has).
+  var seenApps = {};
+  var newestDocs = state.docRequests.slice().sort(function(a,b){ return b.submitted.localeCompare(a.submitted) || Number(a.itemNo||0) - Number(b.itemNo||0); })
+    .filter(function(r){
+      if(!r.applicationRef || !(Number(r.itemCount)>1)) return true;
+      if(seenApps[r.applicationRef]) return false;
+      return (seenApps[r.applicationRef] = true);
+    }).slice(0,4);
   var newestLand = state.landRequests.slice().sort(function(a,b){return b.submitted.localeCompare(a.submitted);}).slice(0,4);
   return ''
   + '<div class="page-head dash-head"><div><h1>Staff Dashboard</h1>'
@@ -2999,7 +3006,9 @@ function dashRequestPanel(kind, rows){
   var view = isDoc ? 'document-requests' : 'land-transfer-requests';
   var body = rows.length ? rows.map(function(r){
       var m = STATUS_META[r.status] || STATUS_META.Received;
-      return '<tr class="dash-row" data-action="view-'+kind+'-req" data-id="'+esc(r.id)+'" tabindex="0" aria-label="Open request '+esc(r.id)+' for '+esc(r.applicant)+'"><td>'+esc(r.id)+'</td>'
+      var app = isDoc && r.applicationRef && Number(r.itemCount)>1;
+      return '<tr class="dash-row" data-action="view-'+kind+'-req" data-id="'+esc(r.id)+'" tabindex="0" aria-label="Open request '+esc(r.id)+' for '+esc(r.applicant)+'"><td>'+esc(app ? r.applicationRef : r.id)
+        + (app ? '<div class="cell-sub">'+esc(r.itemCount)+' documents</div>' : '')+'</td>'
         + '<td title="'+esc(r.applicant)+'">'+esc(r.applicant)+processingTimerHtml(r)+'</td>'
         + '<td class="dash-status"><span class="badge '+m.cls+'">'+esc(statusLabel(r.status))+'</span></td>'
         + '<td class="dash-date"><span>'+esc(fmtDate(r.submitted))+',</span> <span>'+esc(fmtTime(r.submitted))+'</span></td></tr>';
@@ -3183,6 +3192,7 @@ function renderDocumentCheck(acct){
     if(sel) return renderDocCheckDetail(sel);
     state.docCheckRef = null;
   }
+  all = dcGroupApplications(all);
   var q = (state.search.docCheck||'').toLowerCase();
   var filterF = state.filters.docCheck || 'all';
   var counts = {};
@@ -3194,7 +3204,8 @@ function renderDocumentCheck(acct){
     return s===filterF;
   };
   var list = all.filter(function(x){
-    var matchQ = !q || String(x.r.applicant||'').toLowerCase().indexOf(q)>-1 || String(x.r.id||'').toLowerCase().indexOf(q)>-1;
+    var matchQ = !q || String(x.r.applicant||'').toLowerCase().indexOf(q)>-1 || String(x.r.id||'').toLowerCase().indexOf(q)>-1
+      || String(x.r.applicationRef||'').toLowerCase().indexOf(q)>-1;
     return matchQ && inFilter(x.state);
   }).sort(function(a, b){ return String(b.r.submitted||'').localeCompare(String(a.r.submitted||'')); });
   var pg = paginate(list, 'docCheck');
@@ -3220,8 +3231,8 @@ function renderDocumentCheck(acct){
         : (finished ? 'Not reviewed' : '—');
       // The whole row opens the check (Enter/Space too, like the dashboard rows).
       return '<tr class="dash-row dc-row" data-action="dc-open" data-kind="'+x.kind+'" data-id="'+esc(r.id)+'" tabindex="0" aria-label="Open the document review for '+esc(r.id)+'">'
-        + '<td class="mono" data-label="Reference No.">'+esc(r.id)+'</td>'
-        + '<td class="cell-name" data-label="Applicant / Request">'+esc(r.applicant)+'<div class="cell-sub">'+esc(x.type||'')+'</div></td>'
+        + '<td class="mono" data-label="Reference No.">'+esc(x.group ? r.applicationRef : r.id)+(x.group ? '<div class="cell-sub">'+x.group.length+' documents</div>' : '')+'</td>'
+        + '<td class="cell-name" data-label="Applicant / Request">'+esc(r.applicant)+'<div class="cell-sub">'+esc(x.group ? x.group.map(function(g){ return g.type; }).join(', ') : (x.type||''))+'</div></td>'
         + '<td data-label="Date Submitted">'+fmtDate(r.submitted)+'</td>'
         + '<td data-label="AI Check"><span class="dc-state'+(x.state==='attention'||x.state==='failed'?' is-flag':'')+'">'+esc(m[0])+'</span>'+(ai && ai.completedAt ? '<div class="cell-sub">'+esc(fmtDateTime(ai.completedAt))+'</div>' : '')+'</td>'
         + '<td data-label="What was found">'+esc(found)+'</td>'
@@ -3232,6 +3243,22 @@ function renderDocumentCheck(acct){
   + docCheckDisclaimer();
 }
 
+/* One row per multi-document application: its documents share the applicant and the same ID, so the
+   first document's check stands for the application (the others are listed with it, not repeated). */
+function dcGroupApplications(items){
+  var groups = {}, out = [];
+  items.forEach(function(x){
+    var key = x.kind==='doc' && x.r.applicationRef && Number(x.r.itemCount)>1 ? x.r.applicationRef : null;
+    if(!key){ out.push(x); return; }
+    if(!groups[key]){ groups[key] = []; out.push(groups[key]); }
+    groups[key].push(x);
+  });
+  return out.map(function(g){
+    if(!Array.isArray(g)) return g;
+    g.sort(function(a, b){ return Number(a.r.itemNo||0) - Number(b.r.itemNo||0); });
+    return {r:g[0].r, kind:'doc', type:g[0].type, state:g[0].state, group:g};
+  });
+}
 function docCheckItems(){
   var all = state.docRequests.map(function(r){ return {r:r, kind:'doc', type:r.docType}; })
     .concat(state.landRequests.map(function(r){ return {r:r, kind:'land', type:r.transferType ? 'Land Transfer: '+r.transferType : 'Land Transfer'}; }));
@@ -3301,7 +3328,11 @@ function renderDocCheckDetail(x){
   var finished = ai && (ai.status==='completed' || ai.status==='needs_manual_review');
   var html = '<div class="page-head dc-head"><div class="dc-head-main">'
       + '<button type="button" class="dc-back" data-action="dc-back" aria-label="Back to Document Review list" title="Back">'+ic('chevLeft','20px')+'</button>'
-      + '<div><h1>Document Review</h1><p><span class="mono">'+esc(r.id)+'</span> &middot; '+esc(r.applicant)+' &middot; '+esc(x.type||'')+'</p></div></div>'
+      + '<div><h1>Document Review</h1><p>'+(x.kind==='doc' && r.applicationRef && Number(r.itemCount)>1
+        // A multi-document application is reviewed once: the same applicant and ID for all its documents.
+        ? '<span class="mono">'+esc(r.applicationRef)+'</span> &middot; '+esc(r.applicant)+' &middot; '+esc(state.docRequests.filter(function(s){ return s.applicationRef===r.applicationRef; })
+            .sort(function(a, b){ return Number(a.itemNo||0) - Number(b.itemNo||0); }).map(function(s){ return s.docType; }).join(', '))
+        : '<span class="mono">'+esc(r.id)+'</span> &middot; '+esc(r.applicant)+' &middot; '+esc(x.type||''))+'</p></div></div>'
     + '<div class="page-head-actions">'
       // Scan with AI: queues the automatic check (again); the page then shows its progress and result on its own.
       + (elig.eligible && st!=='waiting' && st!=='running' ? '<button type="button" class="btn btn-primary btn-sm" data-action="ai-requeue" data-kind="'+esc(x.kind)+'" data-ref="'+esc(r.id)+'">'+ic('sparkles','16px')+' '+(ai ? 'Scan with AI again' : 'Scan with AI')+'</button>' : '')
