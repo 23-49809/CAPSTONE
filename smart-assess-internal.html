@@ -2966,7 +2966,14 @@ function renderStaffDashboard(acct){
   var hasMissingRequirements = function(r){ return r.checklist.some(function(item){ return item.submitted==='Missing'||item.validation==='Invalid'; }); };
   var incomplete = state.docRequests.filter(hasMissingRequirements).length + state.landRequests.filter(hasMissingRequirements).length;
   var readyRelease = state.docRequests.filter(function(r){ return r.status==='Out for Release'; }).length;
-  var newestDocs = state.docRequests.slice().sort(function(a,b){return b.submitted.localeCompare(a.submitted);}).slice(0,4);
+  // One row per multi-document application (its first document; the row says how many documents it has).
+  var seenApps = {};
+  var newestDocs = state.docRequests.slice().sort(function(a,b){ return b.submitted.localeCompare(a.submitted) || Number(a.itemNo||0) - Number(b.itemNo||0); })
+    .filter(function(r){
+      if(!r.applicationRef || !(Number(r.itemCount)>1)) return true;
+      if(seenApps[r.applicationRef]) return false;
+      return (seenApps[r.applicationRef] = true);
+    }).slice(0,4);
   var newestLand = state.landRequests.slice().sort(function(a,b){return b.submitted.localeCompare(a.submitted);}).slice(0,4);
   return ''
   + '<div class="page-head dash-head"><div><h1>Staff Dashboard</h1>'
@@ -2999,7 +3006,9 @@ function dashRequestPanel(kind, rows){
   var view = isDoc ? 'document-requests' : 'land-transfer-requests';
   var body = rows.length ? rows.map(function(r){
       var m = STATUS_META[r.status] || STATUS_META.Received;
-      return '<tr class="dash-row" data-action="view-'+kind+'-req" data-id="'+esc(r.id)+'" tabindex="0" aria-label="Open request '+esc(r.id)+' for '+esc(r.applicant)+'"><td>'+esc(r.id)+'</td>'
+      var app = isDoc && r.applicationRef && Number(r.itemCount)>1;
+      return '<tr class="dash-row" data-action="view-'+kind+'-req" data-id="'+esc(r.id)+'" tabindex="0" aria-label="Open request '+esc(r.id)+' for '+esc(r.applicant)+'"><td>'+esc(app ? r.applicationRef : r.id)
+        + (app ? '<div class="cell-sub">'+esc(r.itemCount)+' documents</div>' : '')+'</td>'
         + '<td title="'+esc(r.applicant)+'">'+esc(r.applicant)+processingTimerHtml(r)+'</td>'
         + '<td class="dash-status"><span class="badge '+m.cls+'">'+esc(statusLabel(r.status))+'</span></td>'
         + '<td class="dash-date"><span>'+esc(fmtDate(r.submitted))+',</span> <span>'+esc(fmtTime(r.submitted))+'</span></td></tr>';
