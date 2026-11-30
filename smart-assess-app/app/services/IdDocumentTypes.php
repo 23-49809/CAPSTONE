@@ -119,13 +119,25 @@ final class IdDocumentTypes
             'name' => ['surname', 'first_name', 'middle_name'],
             'expiry' => 'valid_until',
         ],
+        // OSCA card (layout varies by municipality; Mabini prints "Control No. M-7136"). Its name sits above a
+        // "Name" caption, so no name field is read here: the name comes from the model, found in the text.
+        'senior_citizen_id' => [
+            'fields' => [
+                'control_number' => ['labels' => ['control no', 'control number', 'osca id no', 'osca id number', 'osca no'], 'type' => 'number',
+                    'pattern' => '[A-Z]{0,3}-?[0-9]{3,10}'],
+                'birth_date' => ['labels' => ['date of birth', 'birth date'], 'type' => 'date'],
+            ],
+            'required' => ['control_number'],
+            'identifying' => ['control_number'],
+            'name' => [],
+        ],
     ];
 
     /**
      * IDs recognised by their printed title but without a field layout here: their name is read only
      * when printed "LAST, FIRST MIDDLE" or after a "Name" label. Extend by giving them a full entry.
      */
-    public const NAME_ONLY_TYPES = ['gsis_id', 'prc_id', 'voters_id', 'tin_id', 'pagibig_id', 'senior_citizen_id', 'pwd_id'];
+    public const NAME_ONLY_TYPES = ['gsis_id', 'prc_id', 'voters_id', 'tin_id', 'pagibig_id', 'pwd_id'];
 
     /** When a card shows several issuers' titles, the first named here is the card (a UMID carries the SSS or GSIS name). */
     public const PRECEDENCE = ['umid', 'passport', 'philsys_national_id', 'drivers_license', 'postal_id', 'philhealth_id', 'sss_id', 'gsis_id',

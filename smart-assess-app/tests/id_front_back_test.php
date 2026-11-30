@@ -45,22 +45,23 @@ mkdir($work . '/private_uploads/requests', 0700, true);
 register_shutdown_function(static fn () => exec('rm -rf ' . escapeshellarg($work)));
 
 // ================= 1. National ID only: no ID type is chosen =================
-$check('1. only the National ID is accepted (server: the type and how it is described)', DocumentRequirements::ACCEPTED_ID_TYPE === 'philsys_national_id'
-    && DocumentRequirements::ACCEPTED_ID_DESCRIPTION === 'National ID (PhilSys card or ePhilID)' && isset(DocumentAnalysis::ID_KINDS['philsys_national_id']));
+$check('1. the office\'s six valid IDs are accepted (server: the types and how they are described)', DocumentRequirements::ACCEPTED_ID_TYPES === ['philsys_national_id', 'passport', 'umid', 'drivers_license', 'philhealth_id', 'senior_citizen_id']
+    && DocumentRequirements::ACCEPTED_ID_DESCRIPTION === 'National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID'
+    && array_diff(DocumentRequirements::ACCEPTED_ID_TYPES, array_keys(DocumentAnalysis::ID_KINDS)) === []);
 $check('1. the page has no ID type dropdown and names the accepted ID with the server\'s description', !str_contains($html, 'ID_TYPE_OPTIONS') && !str_contains($html, 'Select Type of Valid ID')
-    && !str_contains($html, 'ownerIdType') && !str_contains($html, 'requesterIdType') && str_contains($html, "const ACCEPTED_ID = 'National ID (PhilSys card or ePhilID)';"));
+    && !str_contains($html, 'ownerIdType') && !str_contains($html, 'requesterIdType') && str_contains($html, "const ACCEPTED_ID = 'National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID';"));
 $check('1. no ID type field remains in the submit script or in drafts', !str_contains($bridge, 'owner_id_type') && !str_contains($bridge, 'requester_id_type')
     && !str_contains($drafts, 'ownerIdType') && !str_contains($drafts, 'requesterIdType'));
 
 // ================= 2. Requirements: every National ID's front and back =================
 $owner = DocumentRequirements::requirementsFor('docreq', true, true);
-$check('2. a new owner submission needs the National ID\'s front and back', $owner === ['ownerId' => 'Property Owner National ID', 'ownerIdBack' => 'Property Owner National ID (back side)'], $owner);
+$check('2. a new owner submission needs the National ID\'s front and back', $owner === ['ownerId' => 'Property Owner Valid ID', 'ownerIdBack' => 'Property Owner Valid ID (back side)'], $owner);
 $repDoc = DocumentRequirements::requirementsFor('docreq', false, true);
 $check('2. a representative: both National IDs front and back, and the letter', array_keys($repDoc) === ['ownerId', 'requesterId', 'authLetter', 'ownerIdBack', 'requesterIdBack']
-    && $repDoc['requesterId'] === 'Authorized Representative National ID' && $repDoc['requesterIdBack'] === 'Authorized Representative National ID (back side)', $repDoc);
+    && $repDoc['requesterId'] === 'Authorized Representative Valid ID' && $repDoc['requesterIdBack'] === 'Authorized Representative Valid ID (back side)', $repDoc);
 $rep = DocumentRequirements::requirementsFor('landtransfer', false, true);
 $check('2. a representative (Land Transfer): both National IDs front and back, the letter and the five documents, with the same ID labels', array_keys($rep) === ['ctcTdOrTitle', 'notarialDeed', 'vicinityMap',
-    'certNoImprovement', 'taxClearance', 'ownerId', 'requesterId', 'authLetter', 'ownerIdBack', 'requesterIdBack'] && $rep['ownerId'] === 'Property Owner National ID', $rep);
+    'certNoImprovement', 'taxClearance', 'ownerId', 'requesterId', 'authLetter', 'ownerIdBack', 'requesterIdBack'] && $rep['ownerId'] === 'Property Owner Valid ID', $rep);
 $check('2. the automatic check\'s list is unchanged: fronts only', array_keys(DocumentRequirements::requirementsFor('docreq', false)) === ['ownerId', 'requesterId', 'authLetter']
     && array_column((new DocumentRequirements())->evaluate('docreq', true, ['ownerId' => ['mime' => 'image/png', 'size' => 10]])['items'], 'key') === ['ownerId']);
 $check('2. a back side is an ID image: JPG or PNG only, the same 5 MB rule', DocumentRequirements::allowedMimeTypes('ownerIdBack') === ['image/jpeg', 'image/png']
@@ -70,14 +71,16 @@ $check('2. drafts may hold both back sides', str_contains($drafts, "'ownerIdBack
 $check('2. a stored label tells which rule applies: the National ID labels (front or back) do, the earlier labels never',
     DocumentRequirements::isNationalIdLabel('Property Owner National ID') && DocumentRequirements::isNationalIdLabel('Authorized Representative National ID (back side)')
     && !DocumentRequirements::isNationalIdLabel('Valid Government-Issued ID') && !DocumentRequirements::isNationalIdLabel('Valid ID of Requester')
-    && !DocumentRequirements::isNationalIdLabel('Valid ID of Property Owner (back side)') && !DocumentRequirements::isNationalIdLabel(''));
+    && !DocumentRequirements::isNationalIdLabel('Valid ID of Property Owner (back side)') && !DocumentRequirements::isNationalIdLabel('')
+    && !DocumentRequirements::isNationalIdLabel('Property Owner Valid ID') && DocumentRequirements::isValidIdLabel('Property Owner Valid ID')
+    && DocumentRequirements::isValidIdLabel('Authorized Representative Valid ID (back side)') && !DocumentRequirements::isValidIdLabel('Property Owner National ID'));
 $check('2. an older request\'s stored type is shown to Staff only when it is one of the registry\'s types', DocumentRequirements::idTypeHintLabel('umid') === 'UMID'
     && DocumentRequirements::idTypeHintLabel('school_or_company_id') === null && DocumentRequirements::idTypeHintLabel('<b>x</b>') === null
     && DocumentRequirements::idTypeHintLabel(null) === null && DocumentRequirements::idTypeHintLabel(['umid']) === null);
 
 // ================= 3. Submission (source): both sides of every National ID, no ID type =================
 $check('3. the server requires every National ID\'s front and back before anything is saved', str_contains($api, "DocumentRequirements::requirementsFor(\$flow, (bool) \$values['is_owner'], true);")
-    && str_contains($api, '$missingSides[] = $documents[$side];') && str_contains($api, "'Please upload clear photos of both the front and the back of your National ID: '"));
+    && str_contains($api, '$missingSides[] = $documents[$side];') && str_contains($api, "'Please upload clear photos of both the front and the back of your ID: '"));
 $check('3. no ID type is read or stored for a new submission (a type sent by an older page is ignored)', !str_contains($api, 'sa_id_type_hints') && !str_contains($api, "\$data['owner_id_type']")
     && str_contains($api, "'INSERT INTO request_documents (request_id, doc_key, label, original_name, stored_path, mime_type, file_size, file_status)\n"));
 $check('3. a file that is not required is still refused', str_contains($api, "foreach (array_keys(\$files) as \$key) {\n        if (!isset(\$documents[\$key])) {"));
@@ -88,7 +91,8 @@ $check('3. the submit script\'s address carries a version (a hash of its content
 $check('3. every file is stored under its own key (front and back never share a row or a file name)', str_contains($api, 'foreach ($documents as $key => $label) {')
     && str_contains($api, "\$storedName = \$itemId . '_' . bin2hex(random_bytes(16)) . '.' . \$extension;"));
 $check('3. Staff receive, per file, whether it was stored under the National-ID-only rule', str_contains((string) file_get_contents($app . '/web/internal.php'),
-    "'nationalIdOnly' => DocumentRequirements::isNationalIdLabel((string) (\$document['label'] ?? '')),"));
+    "'nationalIdOnly' => DocumentRequirements::isNationalIdLabel((string) (\$document['label'] ?? '')),")
+    && str_contains((string) file_get_contents($app . '/web/internal.php'), "'validIdOnly' => DocumentRequirements::isValidIdLabel((string) (\$document['label'] ?? '')),"));
 $migration = (string) file_get_contents($app . '/database/migrations/20261121_request_document_id_type_hint.sql');
 $sql = trim((string) preg_replace('/^--.*$/m', '', $migration));
 $check('3. the earlier migration (the column that keeps older requests\' types) is unchanged: one nullable column, only when missing', str_contains($sql, "'ALTER TABLE request_documents ADD COLUMN id_type_hint VARCHAR(40) NULL DEFAULT NULL AFTER file_status'")
@@ -232,12 +236,17 @@ $check('5b. the warning never approves, rejects or changes anything (no action c
 $natFiles = [array_replace($files[0], ['label' => 'Property Owner National ID', 'idTypeHint' => null, 'idTypeHintCode' => null, 'nationalIdOnly' => true]),
     array_replace($files[1], ['label' => 'Property Owner National ID (back side)', 'nationalIdOnly' => true])];
 $oldFiles = [array_replace($files[0], ['idTypeHint' => null, 'idTypeHintCode' => null, 'nationalIdOnly' => false]), array_replace($files[1], ['nationalIdOnly' => false])];
+$validFiles = [array_replace($files[0], ['label' => 'Property Owner Valid ID', 'idTypeHint' => null, 'idTypeHintCode' => null, 'nationalIdOnly' => false, 'validIdOnly' => true]),
+    array_replace($files[1], ['label' => 'Property Owner Valid ID (back side)', 'nationalIdOnly' => false, 'validIdOnly' => true])];
 $natCases = [
     'natUmid' => [$v5('umid', 'confirmed'), $natFiles],
     'natLicense' => [$v5('drivers_license', 'confirmed'), $natFiles],
     'natPhilsys' => [$v5('philsys_national_id', 'confirmed'), $natFiles],
     'natTitleOnly' => [$v5('philsys_national_id', 'title_only'), $natFiles],
     'oldUmid' => [$v5('umid', 'confirmed'), $oldFiles],
+    'validUmid' => [$v5('umid', 'confirmed'), $validFiles],
+    'validPhilhealth' => [$v5('philhealth_id', 'confirmed'), $validFiles],
+    'validSss' => [$v5('sss_id', 'confirmed'), $validFiles],
 ];
 $script3 = substr($script, 0, (int) strpos($script, 'var files = '))
     . 'var cases = ' . json_encode(array_map(static fn (array $c): array => ['ai' => $c[0], 'files' => $c[1]], $natCases)) . '; var out = {};'
@@ -250,7 +259,7 @@ file_put_contents($jsFile, $script3);
 $nat = json_decode((string) shell_exec(escapeshellarg($node) . ' ' . escapeshellarg($jsFile) . ' 2>&1'), true);
 $nat = is_array($nat) ? $nat : [];
 $check('5c. National ID only: an ID identified as a UMID is a Mismatch, naming it and the rule, for Staff to check', ($nat['natUmid']['verdict'] ?? '') === 'mismatch'
-    && ($nat['natUmid']['reason'] ?? '') === 'This looks like UMID, not a National ID. Only the National ID (PhilSys card or ePhilID) is accepted. Check the original.', $nat['natUmid'] ?? $nat);
+    && ($nat['natUmid']['reason'] ?? '') === 'This looks like UMID, not a National ID. Only the National ID (PhilSys card or ePhilID) was accepted when this request was submitted. Check the original.', $nat['natUmid'] ?? $nat);
 $check('5c. the same for a Driver\'s License', ($nat['natLicense']['verdict'] ?? '') === 'mismatch' && str_contains((string) ($nat['natLicense']['reason'] ?? ''), 'not a National ID'), $nat['natLicense'] ?? null);
 $check('5c. a confirmed National ID is Correct (no warning)', ($nat['natPhilsys']['verdict'] ?? '') === 'correct' && !str_contains((string) ($nat['natPhilsys']['html'] ?? 'not a National ID'), 'not a National ID'), $nat['natPhilsys'] ?? null);
 $check('5c. a National ID read by its title only stays "Unable to verify" (as before), not a mismatch', ($nat['natTitleOnly']['verdict'] ?? '') === 'unable', $nat['natTitleOnly'] ?? null);
@@ -258,6 +267,10 @@ $check('5c. an older request (any government ID was accepted) never gets the Nat
     && !str_contains((string) ($nat['oldUmid']['html'] ?? 'not a National ID'), 'not a National ID'), $nat['oldUmid'] ?? null);
 $check('5c. the mismatch only informs: no approve or reject control, the check\'s own outcome', !preg_match('/data-action="(approve|reject)/', (string) ($nat['natUmid']['html'] ?? ''))
     && str_contains((string) ($nat['natUmid']['html'] ?? ''), 'not a National ID'));
+$check('5d. valid-ID rule: a UMID and a PhilHealth ID are accepted IDs (Correct)', ($nat['validUmid']['verdict'] ?? '') === 'correct'
+    && ($nat['validPhilhealth']['verdict'] ?? '') === 'correct', [$nat['validUmid'] ?? null, $nat['validPhilhealth'] ?? null]);
+$check('5d. valid-ID rule: an SSS ID is not one of the accepted IDs (Mismatch, listing them)', ($nat['validSss']['verdict'] ?? '') === 'mismatch'
+    && str_contains((string) ($nat['validSss']['reason'] ?? ''), 'which is not one of the accepted IDs (National ID, Passport, UMID'), $nat['validSss'] ?? null);
 
 // ================= 6. Client page in headless Chrome =================
 $chrome = getenv('CHROME_BIN') ?: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -333,9 +346,9 @@ $g = $run('desktop', $base . 'S.render();' . $layout
     . ' out.note=(document.querySelector(".id-sides-note")||{}).textContent; out.head=(document.querySelector(".wizard-card-head h2")||{}).textContent;'
     . ' out.lead=(document.querySelector(".wizard-card-head p")||{}).textContent;', 1366);
 $check('6.1 owner: one National ID block, no ID type dropdown, and the accepted ID named', ($g['blocks'] ?? 0) === 1 && ($g['selects'] ?? 1) === 0
-    && ($g['title'] ?? '') === 'Property Owner National ID' && ($g['note'] ?? '') === 'Accepted ID: National ID (PhilSys card or ePhilID). Upload clear photos of its front and back.', $g);
-$check('6.1 Step 3 says only the National ID is accepted, front and back', ($g['head'] ?? '') === 'National ID Verification'
-    && ($g['lead'] ?? '') === 'Only the National ID is accepted (PhilSys card or ePhilID), front and back.', $g);
+    && ($g['title'] ?? '') === 'Property Owner Valid ID' && ($g['note'] ?? '') === 'Accepted ID: National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID. Upload clear photos of its front and back.', $g);
+$check('6.1 Step 3 says only the National ID is accepted, front and back', ($g['head'] ?? '') === 'Valid ID Verification'
+    && ($g['lead'] ?? '') === 'Accepted: National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID. Upload its front and back.', $g);
 $check('6.1 desktop: FRONT and BACK side by side, equal widths', ($g['sides'][0]['sideBySide'] ?? false) === true && ($g['sides'][0]['equal'] ?? false) === true
     && ($g['sides'][0]['labels'] ?? null) === ['FRONT SIDE OF ID*', 'BACK SIDE OF ID*'] && ($g['scrollX'] ?? true) === false, $g);
 
@@ -371,11 +384,11 @@ $g = $run('required', $base . 'S.render(); S.nextStep(); out.errors=Object.keys(
     . ' out.backError=(document.getElementById("err-ownerIdBack")||{}).textContent;'
     . ' fd.files={ownerId:{name:"front.png",size:10,type:"image/png",valid:true}}; S.state.errors={}; S.render(); S.nextStep(); out.frontOnlyStep=S.state.step; out.frontOnlyErrors=Object.keys(S.state.errors);'
     . ' fd.files.ownerIdBack={name:"back.png",size:10,type:"image/png",valid:true}; S.state.errors={}; S.nextStep(); out.okStep=S.state.step;'
-    . ' out.review=[].slice.call(document.querySelectorAll(".review-table tr")).map(function(r){ return r.textContent; }).filter(function(t){ return /National ID|ID Type/.test(t); });', 1366);
+    . ' out.review=[].slice.call(document.querySelectorAll(".review-table tr")).map(function(r){ return r.textContent; }).filter(function(t){ return /Valid ID|ID Type/.test(t); });', 1366);
 $check('6.4 without photos the step does not continue: front and back are each required (no ID type to choose)', ($g['step'] ?? 0) === 3
-    && ($g['errors'] ?? null) === ['ownerId', 'ownerIdBack'] && ($g['backError'] ?? '') === 'Property Owner National ID (back side) upload is required.', $g);
+    && ($g['errors'] ?? null) === ['ownerId', 'ownerIdBack'] && ($g['backError'] ?? '') === 'Property Owner Valid ID (back side) upload is required.', $g);
 $check('6.4 the front alone is not enough; with both sides it continues', ($g['frontOnlyStep'] ?? 0) === 3 && ($g['frontOnlyErrors'] ?? null) === ['ownerIdBack'] && ($g['okStep'] ?? 0) === 4, $g);
-$check('6.4 the review shows both sides and no ID type row', ($g['review'] ?? null) === ['Property Owner National IDfront.png', 'Property Owner National ID (back side)back.png'], $g);
+$check('6.4 the review shows both sides and no ID type row', ($g['review'] ?? null) === ['Property Owner Valid IDfront.png', 'Property Owner Valid ID (back side)back.png'], $g);
 
 // 6.5 Representative: both National IDs need both sides
 $g = $run('repRequired', $repBase . 'S.nextStep(); out.errors=Object.keys(S.state.errors).sort();', 1366);
@@ -397,14 +410,14 @@ $g = $run('landRep', 'state.view="wizard"; state.flow="landtransfer"; state.maxS
     . ' var ok={name:"x.png",size:10,type:"image/png",valid:true};'
     . ' ["requesterId","requesterIdBack","ownerId","ownerIdBack","authLetter"].concat(docs).forEach(function(k){ fd.files[k]=Object.assign({}, ok, {name:k+".png"}); });'
     . ' S.state.errors={}; S.nextStep(); out.step=S.state.step;'
-    . ' out.review=[].slice.call(document.querySelectorAll(".review-table tr")).map(function(r){ return r.textContent; }).filter(function(t){ return /National ID|ID Type/.test(t); });', 1366);
-$check('6.6b representative Land Transfer: the representative\'s and the owner\'s National ID blocks, the letter and the five documents', ($g['blocks'] ?? null) === ['Authorized Representative National ID', 'Property Owner National ID']
+    . ' out.review=[].slice.call(document.querySelectorAll(".review-table tr")).map(function(r){ return r.textContent; }).filter(function(t){ return /Valid ID|ID Type/.test(t); });', 1366);
+$check('6.6b representative Land Transfer: the representative\'s and the owner\'s National ID blocks, the letter and the five documents', ($g['blocks'] ?? null) === ['Authorized Representative Valid ID', 'Property Owner Valid ID']
     && ($g['letter'] ?? false) === true && ($g['docs'] ?? 0) === 5, $g);
 $check('6.6b nothing uploaded: every document and both sides of each National ID are required', ($g['errors'] ?? null) === ['authLetter', 'certNoImprovement', 'ctcTdOrTitle',
     'notarialDeed', 'ownerId', 'ownerIdBack', 'requesterId', 'requesterIdBack', 'taxClearance', 'vicinityMap'], $g);
 $check('6.6b complete: it continues to the review, which lists both sides of both National IDs (no ID type rows)', ($g['step'] ?? 0) === 4 && ($g['review'] ?? null) === [
-    'Authorized Representative National IDrequesterId.png', 'Authorized Representative National ID (back side)requesterIdBack.png',
-    'Property Owner National IDownerId.png', 'Property Owner National ID (back side)ownerIdBack.png'], $g);
+    'Authorized Representative Valid IDrequesterId.png', 'Authorized Representative Valid ID (back side)requesterIdBack.png',
+    'Property Owner Valid IDownerId.png', 'Property Owner Valid ID (back side)ownerIdBack.png'], $g);
 
 // 6.6c A saved draft restored in the browser: both photos come back; an ID type saved by an older page is ignored
 $saved = '[{doc_key:"ownerId", name:"front.png", size:120, type:"image/png"}, {doc_key:"ownerIdBack", name:"back.png", size:130, type:"image/png"}]';
@@ -443,7 +456,7 @@ $check('6.6d the dark panel follows the system setting too (same rule as the cho
     && str_contains($html, ':root[data-theme="dark"] .id-guidance-panel{ background:var(--surface-2);'));
 
 // 6.7 Text styles: the new parts reuse the page's existing typography
-$css = $between($html, '/* ---- National ID: front and back photos.', '@media (prefers-reduced-motion:reduce){ .id-side');
+$css = $between($html, '/* ---- Valid ID: front and back photos.', '@media (prefers-reduced-motion:reduce){ .id-side');
 $check('6.7 the new styles change no font (no font-family, font-size or font shorthand)', $css !== '' && !preg_match('/font(-family|-size)?\s*:/', $css), $css === '' ? 'css block not found' : '');
 [$outsideSupports] = explode('@supports', (string) preg_replace('#/\*.*?\*/#s', '', $css), 2) + [1 => ''];
 $check('6.7 without color-mix() or backdrop-filter the cards are the opaque theme surface (translucency and blur only inside @supports)',

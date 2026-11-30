@@ -33,8 +33,9 @@ foreach (IdDocumentTypes::NAME_ONLY_TYPES as $kind) {
     $registryOk = $registryOk && isset(DocumentAnalysis::ID_KINDS[$kind]) && isset(DocumentAnalysis::KIND_EVIDENCE[$kind]) && IdDocumentTypes::type($kind) !== null;
 }
 $check('registry: every type has its title patterns, and its required, name, identifying and expiry fields among its own fields', $registryOk);
-$check('registry: the seven main types have full layouts; seven more are recognised with name-only reading', count(IdDocumentTypes::TYPES) === 7
-    && array_keys(IdDocumentTypes::TYPES) === ['philsys_national_id', 'passport', 'drivers_license', 'umid', 'sss_id', 'philhealth_id', 'postal_id'] && count(IdDocumentTypes::NAME_ONLY_TYPES) === 7);
+$check('registry: eight types have full layouts; six more are recognised with name-only reading', count(IdDocumentTypes::TYPES) === 8
+    && array_keys(IdDocumentTypes::TYPES) === ['philsys_national_id', 'passport', 'drivers_license', 'umid', 'sss_id', 'philhealth_id', 'postal_id', 'senior_citizen_id']
+    && count(IdDocumentTypes::NAME_ONLY_TYPES) === 6 && array_intersect(array_keys(IdDocumentTypes::TYPES), IdDocumentTypes::NAME_ONLY_TYPES) === []);
 $check('registry: a school or company ID and an unknown ID have no layout (never treated as a government ID)', IdDocumentTypes::type('school_or_company_id') === null && IdDocumentTypes::type('other_id') === null);
 
 // ---- Fictional texts as OCR reads them ----
@@ -156,6 +157,16 @@ $check('v5 app: an id_check with a field value instead of a state, an unknown fi
     && $rejects(['missing_required' => ['crn']] + $idCheck) && $rejects($idCheck, 'authLetter') && $rejects(['type' => 'approved_id'] + $idCheck) && $rejects($idCheck + ['value' => 'x']));
 $tampered = DocumentAnalysis::validateWorkerResult($worker([$doc('requesterId', ['name_state' => 'unverified', 'needs_staff_review' => false] + $idCheck)]), ['requesterId']);
 $check('v5 app: needs_staff_review is recomputed, never trusted (an unverified name always needs review)', $tampered['documents'][0]['id_check']['needs_staff_review'] === true);
+// Version 6, a representative's request: only the applicant's own ID has an id_review; the owner's is null.
+$review = ['side' => 'front', 'full_name' => ['status' => 'not_found', 'value' => null], 'address' => ['status' => 'not_found', 'value' => null]];
+$v6 = ['version' => 6] + $worker([$doc('requesterId', $idCheck) + ['id_review' => $review], $doc('ownerId', $idCheck) + ['id_review' => null]]);
+try {
+    $v6Valid = DocumentAnalysis::validateWorkerResult($v6, ['requesterId', 'ownerId']);
+} catch (UnexpectedValueException $e) {
+    $v6Valid = ['error' => $e->getMessage()];
+}
+$check('v6 app: a representative\'s result (own ID reviewed, the owner\'s ID not) is accepted', array_key_exists('id_review', $v6Valid['documents'][1] ?? []) && $v6Valid['documents'][1]['id_review'] === null
+    && is_array($v6Valid['documents'][0]['id_review'] ?? null), json_encode(array_map(static fn ($d) => [$d['key'] ?? null, array_key_exists('id_review', $d) ? $d['id_review'] : 'ABSENT'], $v6Valid['documents'] ?? [])) . ($v6Valid['error'] ?? ''));
 
 // ---- Findings and payload ----
 $requirements = (new DocumentRequirements())->evaluate('docreq', true, ['ownerId' => ['mime' => 'image/png', 'size' => 10]]);
@@ -417,6 +428,13 @@ $check('stray marks: letters at the start of a value are never dropped ("de la C
 $noisyCheck = DocumentAnalysis::idCheck($x($noisy()), 'good', true, '', false);
 $check('worker v5 states for a noisy National ID: type confirmed and the name grounded, states only', ($noisyCheck['type_state'] ?? '') === 'confirmed'
     && !preg_match('/1990-01-01|JANUARY|1234/', (string) json_encode($noisyCheck)), $noisyCheck);
+
+// ---- Senior Citizen ID (OSCA card, Mabini layout; fictional) ----
+$senior = $x("Republic of the Philippines\nOFFICE OF THE SENIOR CITIZEN AFFAIRS\nMUNICIPALITY OF MABINI\nJUAN TEST SANTOS DELA CRUZ\nName\nPoblacion, Mabini, Batangas\nAddress\nControl No. M-1234");
+$check('Senior Citizen ID: its control number confirms the type; no name is read from its fields (the model\'s name is used)',
+    ($senior['type'] ?? '') === 'senior_citizen_id' && ($senior['type_state'] ?? '') === 'confirmed' && ($senior['fields']['control_number']['value'] ?? '') === 'M-1234'
+    && array_key_exists('name', $senior) && $senior['name'] === null, $senior);
+$check('Senior Citizen ID: a letter that only mentions senior citizens is not a confirmed ID', ($x("Discounts for senior citizens apply.\nPlease bring your ID.")['type_state'] ?? '') !== 'confirmed');
 
 $failed = 0;
 foreach ($results as [$passed, $name, $detail]) {

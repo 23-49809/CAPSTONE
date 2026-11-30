@@ -46,14 +46,16 @@ final class DocumentRequirements
      */
     public const ID_BACK_KEYS = ['ownerId' => 'ownerIdBack', 'requesterId' => 'requesterIdBack'];
     /**
-     * Only the Philippine National ID is accepted, for every ID of every request (the property owner's
-     * and an authorized representative's, Document Requests and Land Transfers): the plastic PhilSys card
-     * or the printed/digital ePhilID, front and back. The type is not chosen by the applicant; the
-     * automatic check compares the type it identifies with this one, as a warning for Staff only.
+     * The valid IDs the office accepts (since 30 Nov 2026), for every ID of every request (the property
+     * owner's and an authorized representative's, Document Requests and Land Transfers), front and back.
+     * The type is not chosen by the applicant; the automatic check compares the type it identifies with
+     * this list, as a warning for Staff only.
      */
-    public const ACCEPTED_ID_TYPE = 'philsys_national_id';
-    public const ACCEPTED_ID_DESCRIPTION = 'National ID (PhilSys card or ePhilID)';
-    public const ID_LABELS = ['ownerId' => 'Property Owner National ID', 'requesterId' => 'Authorized Representative National ID'];
+    public const ACCEPTED_ID_TYPES = ['philsys_national_id', 'passport', 'umid', 'drivers_license', 'philhealth_id', 'senior_citizen_id'];
+    public const ACCEPTED_ID_DESCRIPTION = 'National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID';
+    public const ID_LABELS = ['ownerId' => 'Property Owner Valid ID', 'requesterId' => 'Authorized Representative Valid ID'];
+    /** Labels of IDs stored under the earlier National-ID-only rule (22 to 30 Nov 2026). */
+    public const NATIONAL_ID_LABELS = ['ownerId' => 'Property Owner National ID', 'requesterId' => 'Authorized Representative National ID'];
     private const IDENTITY_MIME_TYPES = [
         'image/jpeg',
         'image/png',
@@ -158,7 +160,19 @@ final class DocumentRequirements
      */
     public static function isNationalIdLabel(string $label): bool
     {
-        foreach (self::ID_LABELS as $idLabel) {
+        return self::labelIn(self::NATIONAL_ID_LABELS, $label);
+    }
+
+    /** True for the label of an ID stored under the current rule (ACCEPTED_ID_TYPES), front or back side. */
+    public static function isValidIdLabel(string $label): bool
+    {
+        return self::labelIn(self::ID_LABELS, $label);
+    }
+
+    /** @param array<string,string> $labels */
+    private static function labelIn(array $labels, string $label): bool
+    {
+        foreach ($labels as $idLabel) {
             if ($label === $idLabel || $label === self::backLabel($idLabel)) {
                 return true;
             }

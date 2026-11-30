@@ -737,8 +737,8 @@ function sa_submit_request(array $data): array
         }
         $files[$key] = $file;
     }
-    // Only the National ID is accepted (DocumentRequirements::ACCEPTED_ID_TYPE), front and back, for every
-    // ID; the applicant no longer chooses a type. An ID type sent by a page opened before this rule
+    // Only the office's valid IDs are accepted (DocumentRequirements::ACCEPTED_ID_TYPES), front and back,
+    // for every ID; the applicant does not choose a type. An ID type sent by a page opened before this rule
     // (owner_id_type / requester_id_type) is ignored and not stored.
     // The required documents and their labels come only from the server
     // (DocumentRequirements). A "documents" list sent by the browser is ignored,
@@ -816,7 +816,7 @@ function sa_submit_request(array $data): array
                     . ' If you do not see a place to upload one of these, please reload this page and try again.');
             }
         }
-        // Every National ID needs its front AND back photo, newly uploaded or saved with the draft, for one
+        // Every ID needs its front AND back photo, newly uploaded or saved with the draft, for one
         // document or several. Checked here, whatever the page did, before anything is saved.
         $missingSides = [];
         foreach (DocumentRequirements::ID_BACK_KEYS as $front => $back) {
@@ -827,7 +827,7 @@ function sa_submit_request(array $data): array
             }
         }
         if ($missingSides !== []) {
-            throw new SaHttpException(422, 'Please upload clear photos of both the front and the back of your National ID: ' . implode(', ', $missingSides)
+            throw new SaHttpException(422, 'Please upload clear photos of both the front and the back of your ID: ' . implode(', ', $missingSides)
                 . ' is missing. Nothing was submitted. If you do not see a place to upload it, please reload this page and try again.');
         }
         // Server-side Terms and Conditions check (not just the checkbox).

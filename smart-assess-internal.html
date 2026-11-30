@@ -3352,7 +3352,9 @@ function dcContext(r){
     appName: det ? [det.firstName, det.middleName, det.lastName].filter(function(v){ return String(v||'').trim(); }).join(' ') : '',
     // Submitted under the National-ID-only rule (the server marks each file by its label): an ID identified
     // as another type is a mismatch for Staff to check. Earlier requests accepted any government ID.
-    nationalIdOnly: (r.files||[]).some(function(f){ return f && f.nationalIdOnly; })
+    nationalIdOnly: (r.files||[]).some(function(f){ return f && f.nationalIdOnly; }),
+    // Submitted under the current rule (from 30 Nov 2026): one of the office's valid IDs.
+    validIdOnly: (r.files||[]).some(function(f){ return f && f.validIdOnly; })
   };
 }
 function dcUnread(d){ return d.ocr_status==='failed' || d.readability==='poor' || d.readability==='unreadable'; }
@@ -3361,16 +3363,20 @@ function dcCheck(name, verdict, detected, reason){ return {name:name, verdict:ve
    (no ID number or other identifying detail read), titles of two IDs, or a printed expiry date that has
    passed keep it from Correct. States only: no field value reaches this page. */
 function dcKindCheck(d, isId, ctx){
-  var DC_NATIONAL_ID = 'philsys_national_id';   // DocumentRequirements::ACCEPTED_ID_TYPE
+  // DocumentRequirements::ACCEPTED_ID_TYPES (current rule) and the earlier National-ID-only rule.
+  var DC_VALID_IDS = ['philsys_national_id', 'passport', 'umid', 'drivers_license', 'philhealth_id', 'senior_citizen_id'];
+  var accepted = ctx && ctx.validIdOnly ? DC_VALID_IDS : (ctx && ctx.nationalIdOnly ? ['philsys_national_id'] : null);
   var base = dcKindCheckTitles(d, isId), idc = isId ? d.id_check : null;
-  // National ID only: an ID whose type was identified as another government ID (confirmed by its own
-  // details, or by its printed title when no details were read) is a mismatch. Staff decide from the original.
-  if(isId && ctx && ctx.nationalIdOnly && base.verdict==='correct'){
+  // An ID whose type was identified (confirmed by its own details, or by its printed title when no details
+  // were read) as a government ID the rule does not accept is a mismatch. Staff decide from the original.
+  if(isId && accepted && base.verdict==='correct'){
     var ev = d.kind_evidence || [];
-    var identified = idc && idc.type_state==='confirmed' && idc.type ? idc.type : (ev.filter(function(k){ return k!==DC_NATIONAL_ID && k!=='other_id' && k!=='school_or_company_id'; })[0] || (ev.indexOf(DC_NATIONAL_ID)>-1 ? DC_NATIONAL_ID : null));
-    if(identified && identified!==DC_NATIONAL_ID){
+    var identified = idc && idc.type_state==='confirmed' && idc.type ? idc.type : (ev.filter(function(k){ return accepted.indexOf(k)===-1 && k!=='other_id' && k!=='school_or_company_id'; })[0] || ev.filter(function(k){ return accepted.indexOf(k)>-1; })[0] || null);
+    if(identified && accepted.indexOf(identified)===-1){
       var li = ev.indexOf(identified), label = li>-1 && (d.kind_evidence_labels||[])[li] ? d.kind_evidence_labels[li] : String(identified).replace(/_/g,' ');
-      return dcCheck(base.name, 'mismatch', label, 'This looks like '+label+', not a National ID. Only the National ID (PhilSys card or ePhilID) is accepted. Check the original.');
+      return dcCheck(base.name, 'mismatch', label, accepted.length===1
+        ? 'This looks like '+label+', not a National ID. Only the National ID (PhilSys card or ePhilID) was accepted when this request was submitted. Check the original.'
+        : 'This looks like '+label+', which is not one of the accepted IDs (National ID, Passport, UMID, Driver\'s License, PhilHealth ID or Senior Citizen ID). Check the original.');
     }
   }
   if(!idc || base.verdict!=='correct') return base;
@@ -4344,11 +4350,11 @@ function reqIdFrontReviewHtml(r){
   var image = '';
   if(file && file.available!==false){
     var url='/request-file.php?doc='+encodeURIComponent(file.docId)+'&ref='+encodeURIComponent(r.id)+'&preview=1';
-    if(/^image\/(jpeg|png|webp)$/.test(file.mime||'')) image='<img class="id-front-review-image" src="'+esc(url)+'" alt="Applicant National ID front side" loading="lazy">';
-    else if(file.mime==='application/pdf') image='<iframe class="id-front-review-pdf" src="'+esc(url)+'" title="Applicant National ID front side" loading="lazy"></iframe>';
+    if(/^image\/(jpeg|png|webp)$/.test(file.mime||'')) image='<img class="id-front-review-image" src="'+esc(url)+'" alt="Applicant ID front side" loading="lazy">';
+    else if(file.mime==='application/pdf') image='<iframe class="id-front-review-pdf" src="'+esc(url)+'" title="Applicant ID front side" loading="lazy"></iframe>';
   }
   var info = '<section class="rd-block id-front-review"><h4 class="rd-caption">Application Information</h4><p><strong>Application reference:</strong> '+esc(r.applicationRef||r.id)+' &nbsp; <strong>Current status:</strong> '+esc(statusLabel(r.status))+'</p>'
-    + '<h4 class="rd-caption">Uploaded ID (Front Side Only)</h4>'+(image||'<p class="cell-sub">The applicant\'s National ID front side is unavailable for preview. Open the uploaded file above if available.</p>');
+    + '<h4 class="rd-caption">Uploaded ID (Front Side Only)</h4>'+(image||'<p class="cell-sub">The applicant\'s ID front side is unavailable for preview. Open the uploaded file above if available.</p>');
   var rows = review && Array.isArray(review.rows) ? review.rows : [];
   info += '<h4 class="rd-caption">Extracted Information</h4><div class="rd-wrap"><table class="rd-table" aria-label="Extracted ID information"><thead><tr><th>Field</th><th>Extracted Value</th></tr></thead><tbody>'
     + ['full_name','address'].map(function(field){

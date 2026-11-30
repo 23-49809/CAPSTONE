@@ -1119,10 +1119,13 @@ final class DocumentAnalysis
         ];
     }
 
-    /** A version 6 id_review: required (an object) for an ID upload, null for any other document. */
+    /**
+     * A version 6 id_review: an object for the applicant's own ID, null for any other document. A
+     * representative's request has a second ID (the owner's), which the worker does not review: null.
+     */
     private static function idReviewValue(mixed $value, string $key): ?array
     {
-        if (!self::isIdSlot($key)) {
+        if (!self::isIdSlot($key) || $value === null) {
             if ($value !== null) {
                 throw new UnexpectedValueException('id_review is only for ID uploads');
             }

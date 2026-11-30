@@ -489,6 +489,9 @@ final class IdFieldExtractor
     private static function holderName(array $definition, array $fields, array $labelled): ?string
     {
         $parts = $definition['name'];
+        if ($parts === []) {
+            return null;   // a card whose name is not read from labelled fields (Senior Citizen ID)
+        }
         foreach ($parts as $field) {
             $required = in_array($field, $definition['required'], true);
             if ($fields[$field]['state'] !== 'read' && ($required || isset($labelled[$field]))) {

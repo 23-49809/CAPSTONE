@@ -245,8 +245,8 @@ $idBack = static fn () => $file($fixtures . '/id-back.png', 'image/png');
     ['documents' => ['ownerId' => 'Anything I like', 'bonusDoc' => 'Not a real requirement']]);
 $rows = $documentsOf($ref);
 $check('a submission records only the server\'s requirements with the server\'s labels (the National ID, front and back)', $status === 200
-    && $rows === [['doc_key' => 'ownerId', 'label' => 'Property Owner National ID', 'file_status' => 'ok'],
-        ['doc_key' => 'ownerIdBack', 'label' => 'Property Owner National ID (back side)', 'file_status' => 'ok']], [$status, $rows, $body]);
+    && $rows === [['doc_key' => 'ownerId', 'label' => 'Property Owner Valid ID', 'file_status' => 'ok'],
+        ['doc_key' => 'ownerIdBack', 'label' => 'Property Owner Valid ID (back side)', 'file_status' => 'ok']], [$status, $rows, $body]);
 [$status, $ref] = $submit('landtransfer', true, ['ownerId' => $id(), 'ownerIdBack' => $idBack()], ['documents' => ['ownerId' => 'Owner ID']]);
 $rows = $documentsOf($ref);
 $complete = (int) $pdo->query("SELECT requirement_complete FROM requests WHERE reference_no = '{$ref}'")->fetchColumn();
@@ -256,7 +256,7 @@ $check('the browser cannot drop requirements: all seven land-transfer documents 
 [$status, $ref] = $submit('docreq', false, ['ownerId' => $id(), 'requesterId' => $id(), 'ownerIdBack' => $idBack(), 'requesterIdBack' => $idBack(), 'authLetter' => $id()], ['documents' => []]);
 $check('a representative\'s complete set (both National IDs front and back, and the letter) is accepted and marked complete', $status === 200 && count($documentsOf($ref)) === 5
     && (int) $pdo->query("SELECT requirement_complete FROM requests WHERE reference_no = '{$ref}'")->fetchColumn() === 1);
-$check('a representative\'s National ID has its own label', in_array(['doc_key' => 'requesterId', 'label' => 'Authorized Representative National ID', 'file_status' => 'ok'], $documentsOf($ref), true), $documentsOf($ref));
+$check('a representative\'s National ID has its own label', in_array(['doc_key' => 'requesterId', 'label' => 'Authorized Representative Valid ID', 'file_status' => 'ok'], $documentsOf($ref), true), $documentsOf($ref));
 $before = $requestCount();
 [$status, , $body] = $submit('docreq', true, ['ownerId' => $id(), 'ownerIdBack' => $idBack(), 'passport' => $id()]);
 $check('a file for a document that is not a requirement is refused, and nothing is saved', $status === 422 && $requestCount() === $before, [$status, $body]);
@@ -288,15 +288,15 @@ $check('an unknown or malformed ID type is ignored too (it no longer decides any
 $before = $requestCount();
 [$status, , $body] = $submit('docreq', true, ['ownerId' => $id()]);
 $check('a National ID without its back photo is refused, naming the back side, with the reload hint; nothing saved', $status === 422
-    && str_contains($body, 'Please upload clear photos of both the front and the back of your National ID: Property Owner National ID (back side) is missing. Nothing was submitted.')
+    && str_contains($body, 'Please upload clear photos of both the front and the back of your ID: Property Owner Valid ID (back side) is missing. Nothing was submitted.')
     && str_contains($body, 'please reload this page and try again.') && $requestCount() === $before, [$status, $body]);
 [$status, , $body] = $submit('docreq', true, ['ownerIdBack' => $idBack()]);
-$check('only the back photo (no front) is refused the same way', $status === 422 && str_contains($body, 'Property Owner National ID is missing') && $requestCount() === $before, [$status, $body]);
+$check('only the back photo (no front) is refused the same way', $status === 422 && str_contains($body, 'Property Owner Valid ID is missing') && $requestCount() === $before, [$status, $body]);
 [$status, , $body] = $submit('landtransfer', true, ['ownerId' => $id()]);
-$check('Land Transfer: the National ID\'s back is required too', $status === 422 && str_contains($body, 'Property Owner National ID (back side) is missing') && $requestCount() === $before, [$status, $body]);
+$check('Land Transfer: the National ID\'s back is required too', $status === 422 && str_contains($body, 'Property Owner Valid ID (back side) is missing') && $requestCount() === $before, [$status, $body]);
 [$status, , $body] = $submit('docreq', false, ['requesterId' => $id(), 'ownerId' => $id(), 'ownerIdBack' => $idBack(), 'authLetter' => $id()]);
 $check('representative: the representative\'s National ID needs its back too (refused, nothing saved)', $status === 422
-    && str_contains($body, 'Authorized Representative National ID (back side) is missing') && $requestCount() === $before, [$status, $body]);
+    && str_contains($body, 'Authorized Representative Valid ID (back side) is missing') && $requestCount() === $before, [$status, $body]);
 [$status, $ref] = $submit('docreq', false, ['requesterId' => $id(), 'requesterIdBack' => $idBack(), 'ownerId' => $id(), 'ownerIdBack' => $idBack(), 'authLetter' => $id()],
     ['requester_id_type' => 'passport', 'owner_id_type' => 'umid']);
 $check('representative with both sides of both National IDs: accepted, complete, no ID type stored', $status === 200 && $completeOf($ref) === 1
