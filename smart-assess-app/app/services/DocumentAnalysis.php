@@ -188,7 +188,10 @@ final class DocumentAnalysis
         // The body of a deed (any deed), even when its heading was not read.
         'other_deed' => ['/KNOW\s+ALL\s+(?:MEN|PERSONS)\s+BY\s+THESE\s+PRESENTS/', '/IN\s+WITNESS\s+WHEREOF/', ['/\bVENDORS?\b/', '/\bVENDEES?\b/'],
             ['/\bDONORS?\b/', '/\bDONEES?\b/'], '/\bSELLS?\s*,?\s+TRANSFERS?\s*,?\s+AND\s+CONVEYS?\b/', '/\bHEREBY\s+(?:SELLS?|DONATES?|CONVEYS?|CEDES?)\b/'],
-        'extrajudicial_settlement' => ['/^[ \t]*(?:DEED\s+OF\s+)?EXTRA-?\s*JUDICIAL\s+SETTLEMENT\b[^\n]{0,60}$/m'],
+        // Also the Filipino heading used in Mabini: "Pagmamana at Pagbabahaging Labas sa Hukuman (na may Bilihan ...)".
+        'extrajudicial_settlement' => ['/^[ \t]*(?:DEED\s+OF\s+)?EXTRA-?\s*JUDICIAL\s+SETTLEMENT\b[^\n]{0,60}$/m',
+            '/^[ \t]*(?:KASULATAN\s+NG\s+)?PAGMAMANA\s+AT\s+PAGHAHATI(?:NG)?\s+LABAS\s+SA\s+HUKUMAN\b[^\n]{0,80}$/m',
+            '/^[ \t]*(?:KASULATAN\s+NG\s+)?PAGMAMANA\s+AT\s+PAGBABAHAGI(?:NG)?\s+LABAS\s+SA\s+HUKUMAN\b[^\n]{0,80}$/m'],
         'special_power_of_attorney' => ['/^[ \t]*SPECIAL\s+POWER\s+OF\s+ATTORNEY[ \t]*$/m'],
         'vicinity_map' => ['/^[ \t]*(?:VICINITY|LOCATION)\s+MAP\b[^\n]{0,30}$/m'],
         'certification_no_improvement' => [['/^[ \t]*CERTIFICAT(?:ION|E)\b[^\n]{0,40}$/m', '/\bNO\s+(?:EXISTING\s+)?IMPROVEMENTS?\b/']],

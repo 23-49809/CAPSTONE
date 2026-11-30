@@ -183,6 +183,11 @@ $check('Mabini\'s "Certificate of Non-Delinquency" heading is a Tax Clearance (w
     && in_array('tax_clearance', DocumentAnalysis::kindEvidence("Certification of Non-Delinquency"), true)
     && !in_array('tax_clearance', DocumentAnalysis::kindEvidence("Attach a certificate of non-delinquency issued by the Treasurer for this application."), true));
 
+$check('the Filipino heading "Pagmamana at Pagbabahaging Labas sa Hukuman" is an Extrajudicial Settlement (heading only, not a mention)',
+    in_array('extrajudicial_settlement', DocumentAnalysis::kindEvidence("PAGMAMANA AT PAGBABAHAGING LABAS SA HUKUMAN NA MAY\nBILIHAN AT PAGPAPAUBAYA NG KABAHAGI\nALAMIN NG LAHAT:"), true)
+    && in_array('extrajudicial_settlement', DocumentAnalysis::kindEvidence("Kasulatan ng Pagmamana at Paghahati Labas sa Hukuman"), true)
+    && !in_array('extrajudicial_settlement', DocumentAnalysis::kindEvidence("Ayon sa pagmamana at pagbabahaging labas sa hukuman na nilagdaan noong 2020."), true));
+
 // 6d. Deed heading vs transfer type.
 $deed = static fn (array $kinds): array => ['documents' => [['key' => 'notarialDeed', 'kind_evidence' => $kinds]]];
 $flag = DocumentAnalysis::deedTypeFindings('Sale', $deed(['deed_of_donation', 'other_deed']));
