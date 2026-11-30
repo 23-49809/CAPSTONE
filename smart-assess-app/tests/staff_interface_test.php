@@ -161,7 +161,8 @@ $check('internal hover lifts apply only to real pointers and stop for reduced mo
 
 // ---- Announcements for Admin; audience choices; password toggle on the account form ----
 $check('Admin navigation has Announcements', str_contains($adminNav, "view:'announcements'"));
-$check('Admin page routing renders Announcements', str_contains($adminRoutes, "view==='announcements') body = renderAnnouncements(acct);"));
+$check('Admin page routing renders Announcements as Staff see them (no management)', str_contains($adminRoutes, "view==='announcements') body = '") && str_contains($adminRoutes, 'renderStaffAnnouncements()')
+    && !str_contains($adminRoutes, 'renderAnnouncements(acct)'));
 $check('announcement audience offers Client Interface and Internal Interface (Staff and Admin)', str_contains($html, 'value="client"') && str_contains($html, '> Client Interface</label>')
     && str_contains($html, '> Internal Interface (Staff and Admin)</label>') && str_contains($html, "return picked.length===2 ? 'both' : (picked[0] || '');"));
 $check('Create Account password field has the eye toggle', str_contains($html, 'data-action="toggle-login-password" data-target="acct-pass"'));

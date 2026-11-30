@@ -1475,6 +1475,9 @@
   .dr-preview iframe{ display:block; width:100%; height:100%; border:0; background:var(--surface); }
   .dr-preview.is-off{ padding:16px; text-align:center; font-size:13px; color:var(--ink-soft); }
   button.dr-preview{ width:100%; padding:0; font-family:var(--font-body); cursor:zoom-in; }
+  /* Document Requests: a multi-document application's documents, each with its status and actions. */
+  .app-docs{ display:grid; gap:6px; margin-top:6px; }
+  .app-doc{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; padding-top:6px; border-top:1px solid var(--line); font-size:13px; font-weight:400; }
   /* Full-size viewer for an uploaded original (opened in this page, recorded as opening it). */
   .dv-overlay{ position:fixed; inset:0; z-index:1000; display:flex; flex-direction:column; background:rgba(10,16,14,.92); color:#fff; }
   .dv-bar{ display:flex; align-items:center; gap:8px; padding:10px 14px; background:rgba(0,0,0,.35); }
@@ -2272,7 +2275,8 @@ function renderShell(acct){
     else if(view==='archived-accounts') body = renderArchivedAccounts();
     else if(view==='create-account') body = renderCreateAccount(acct);
     else if(view==='staff-info') body = renderStaffAccounts(acct, true);
-    else if(view==='announcements') body = renderAnnouncements(acct);
+    // The Administrator sees announcements as Staff do (published ones only); only the Head manages them.
+    else if(view==='announcements') body = '<div class="page-head"><div><h1>Announcements</h1><p>Announcements from the Assessor Head.</p></div></div>'+renderStaffAnnouncements();
     else if(view==='profile') body = renderProfile(acct);
     else body = renderAdminDashboard(acct);
   } else if(acct.role==='head'){
@@ -3117,14 +3121,39 @@ function reqTableRow(r, kind){
     + '<td class="actions-cell"><div class="actions-container">'+reqProcessingActions(r)+'<button class="icon-btn action-button" data-action="view-'+kind+'-req" data-id="'+esc(r.id)+'">'+ic('eye','13px')+'Open</button></div></td></tr>';
 }
 
+/* One multi-document application in one row: the application, then each document with its own status,
+   processing actions and Open (documents are still processed one by one). */
+function appTableRow(items){
+  var r = items[0];
+  var docs = items.map(function(d){
+    var m = STATUS_META[d.status] || STATUS_META.Received;
+    return '<div class="app-doc"><div class="app-doc-main"><span class="mono">'+esc(d.id)+'</span> &middot; '+esc(d.docType)
+      + ' <span class="badge '+m.cls+'">'+esc(statusLabel(d.status))+'</span>'+processingStaffHtml(d)+processingTimerHtml(d)+'</div>'
+      + '<div class="actions-container">'+reqProcessingActions(d)+'<button class="icon-btn action-button" data-action="view-doc-req" data-id="'+esc(d.id)+'">'+ic('eye','13px')+'Open</button></div></div>';
+  }).join('');
+  return '<tr><td class="mono" data-label="Reference No.">'+esc(r.applicationRef)+'<div class="cell-sub">'+items.length+' documents</div></td>'
+    + '<td class="cell-name" data-label="Applicant / Document Type">'+esc(r.applicant)+'<div class="app-docs">'+docs+'</div></td>'
+    + '<td data-label="Barangay">'+esc(r.barangay)+'</td><td data-label="Date Submitted">'+fmtDate(r.submitted)+'</td>'
+    + '<td data-label="Status"><span class="cell-sub">See each document</span></td><td class="actions-cell"></td></tr>';
+}
 function renderDocRequests(acct){
   var q=(state.search.docRequests||'').toLowerCase(); var statusF=state.filters.docStatus;
   // Timed Out is not offered here any more; an older saved choice falls back to All Statuses.
   if(statusF==='Timed Out'){ statusF = state.filters.docStatus = 'all'; }
   var list = state.docRequests.filter(function(r){
-    var matchQ = !q || r.applicant.toLowerCase().indexOf(q)>-1 || r.id.toLowerCase().indexOf(q)>-1;
+    var matchQ = !q || r.applicant.toLowerCase().indexOf(q)>-1 || r.id.toLowerCase().indexOf(q)>-1 || String(r.applicationRef||'').toLowerCase().indexOf(q)>-1;
     var matchS = statusF==='all' || r.status===statusF;
     return matchQ && matchS;
+  });
+  // One row per multi-document application; each of its documents keeps its own status and actions.
+  var apps = {};
+  list = list.filter(function(r){
+    if(!r.applicationRef || !(Number(r.itemCount)>1)) return true;
+    if(apps[r.applicationRef]){ apps[r.applicationRef].push(r); return false; }
+    apps[r.applicationRef] = [r]; return true;
+  }).map(function(r){
+    var g = r.applicationRef && apps[r.applicationRef];
+    return g && g.length>1 ? {group:g.sort(function(a, b){ return Number(a.itemNo||0) - Number(b.itemNo||0); })} : r;
   });
   var pg = paginate(list, 'docRequests');
   return ''
@@ -3134,7 +3163,7 @@ function renderDocRequests(acct){
     + '<select data-input="filter-doc-status"><option value="all">All Statuses</option>'+STATUS_ORDER.filter(function(s){ return s!=='Timed Out'; }).map(function(s){return '<option value="'+s+'"'+(statusF===s?' selected':'')+'>'+statusLabel(s)+'</option>';}).join('')+'</select>'
   + '</div>'
   + '<div class="table-wrap"><table class="has-actions staff-request-table"><colgroup><col class="request-reference-col"><col class="request-applicant-col"><col class="request-barangay-col"><col class="request-date-col"><col class="request-status-col"><col class="request-actions-col"></colgroup><thead><tr><th>Reference No.</th><th>Applicant / Document Type</th><th>Barangay</th><th>Date Submitted</th><th>Status</th><th class="actions-cell">Actions</th></tr></thead><tbody>'
-  + (pg.items.length ? pg.items.map(function(r){ return reqTableRow(r,'doc'); }).join('') : '<tr><td colspan="6"><div class="empty-state">'+(state.docRequests.length?'No document requests match your search.':'No document requests yet.')+'</div></td></tr>')
+  + (pg.items.length ? pg.items.map(function(r){ return r.group ? appTableRow(r.group) : reqTableRow(r,'doc'); }).join('') : '<tr><td colspan="6"><div class="empty-state">'+(state.docRequests.length?'No document requests match your search.':'No document requests yet.')+'</div></td></tr>')
   + '</tbody></table>'+pagerHtml('docRequests', pg)+'</div>';
 }
 
