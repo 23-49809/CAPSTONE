@@ -1812,9 +1812,10 @@ function sa_confirmation_queue(PDO $pdo, int $requestId, ?int $clientId, string 
 
 /**
  * Starts the confirmation sender (bin/send-submission-confirmations.php) in the
- * background for one request and returns at once. If it cannot start, the
- * confirmations stay queued and the next sender run (any later submission)
- * sends them. Never throws.
+ * background for one request and returns at once. Where proc_open is disabled
+ * (shared hosting), it sends them in this process after the response is
+ * flushed. If that fails, the confirmations stay queued and the next sender
+ * run (any later submission) sends them. Never throws.
  */
 function sa_confirmation_kick(int $requestId): void
 {
@@ -1822,7 +1823,24 @@ function sa_confirmation_kick(int $requestId): void
     $script = $app . '/bin/send-submission-confirmations.php';
     $php = (string) (getenv('SMART_ASSESS_PHP_CLI') ?: '/usr/bin/php');
     if (!function_exists('proc_open') || !is_file($script) || !is_executable($php)) {
-        error_log('[SMART_ASSESS_CONFIRM] Could not start the confirmation sender for request ID ' . $requestId . '; it stays queued.');
+        // Shared hosting (Hostinger) disables proc_open: send in this process instead,
+        // after the response has gone to the client, so the client still never waits.
+        register_shutdown_function(static function () use ($app, $requestId): void {
+            foreach (['fastcgi_finish_request', 'litespeed_finish_request'] as $finish) {
+                if (function_exists($finish)) {
+                    $finish();
+                    break;
+                }
+            }
+            ignore_user_abort(true);
+            @set_time_limit(120);
+            try {
+                require_once $app . '/app/services/SubmissionConfirmation.php';
+                SubmissionConfirmation::run(sa_db(), $requestId, $app . '/iprog-sms.php', $app . '/gmail-mailer.php');
+            } catch (Throwable $exception) {
+                error_log('[SMART_ASSESS_CONFIRM] In-process send failed for request ID ' . $requestId . ': ' . get_class($exception) . '; it stays queued.');
+            }
+        });
         return;
     }
     $command = escapeshellarg($php) . ' -d display_errors=0 -d log_errors=1 -d error_log=' . escapeshellarg($app . '/logs/confirmations.log')

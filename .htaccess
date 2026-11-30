@@ -1,0 +1,11 @@
+# Hostinger: the whole repo is cloned into public_html, but only
+# smart-assess-app/web/ may be served. Every other path (.git, app/, database/,
+# docs/, vendor/, root images) is rewritten into web/, where it does not exist.
+Options -Indexes
+RewriteEngine On
+# Clean URLs (/internal, /terms) used on the old AWS server map to web/<name>.php.
+RewriteCond %{REQUEST_URI} !^/smart-assess-app/web/
+RewriteCond %{DOCUMENT_ROOT}/smart-assess-app/web/$1.php -f
+RewriteRule ^([A-Za-z0-9_-]+)/?$ smart-assess-app/web/$1.php [L]
+RewriteCond %{REQUEST_URI} !^/smart-assess-app/web/
+RewriteRule ^(.*)$ smart-assess-app/web/$1 [L]

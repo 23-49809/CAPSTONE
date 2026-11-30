@@ -130,7 +130,7 @@ $script = 'function esc(s){ return String(s==null?"":s).replace(/[&<>"\']/g,func
     . $fn('aiCheckState') . $fn('aiDurationText') . $fn('renderDocCheckDetail') . $fn('docCheckDisclaimer')
     . $fn('dcNameHtml') . $between($html, 'var DC_DIGIT_LETTERS', 'function dcNameParts(') . $fn('dcNameParts') . $fn('dcEditDistance') . $fn('dcNameCompare') . $fn('dcImportantIssues')
     . $between($html, 'var DC_VERDICT = {', 'function dcContext(r){') . $fn('dcContext') . $fn('dcUnread') . $fn('dcCheck') . $fn('dcKindCheck') . $fn('dcKindCheckTitles') . $fn('dcNameCheck')
-    . $between($html, 'var DC_LAND_DOCUMENTS', 'function dcDocChecks(') . $fn('dcDocChecks') . $fn('dcAllPassed') . $fn('dcRequestChecks') . $fn('dcChecksHtml') . $fn('drDocCard')
+    . $between($html, 'var DC_LAND_DOCUMENTS', 'function dcDocChecks(') . $fn('dcDocChecks') . $between($html, 'var DC_VALIDITY', 'function dcAllPassed(') . $fn('dcAllPassed') . $fn('dcRequestChecks') . $fn('dcChecksHtml') . $fn('drDocCard')
     . 'var cases = ' . json_encode($cases, JSON_UNESCAPED_UNICODE) . ';'
     . <<<'JS'
 var out = {};
@@ -217,9 +217,11 @@ $check('DR: with the model unavailable the name is not read (Unable to verify) e
 $docNames = ['ctcTdOrTitle', 'notarialDeed', 'vicinityMap', 'certNoImprovement', 'taxClearance'];
 $check('LT: each of the five required documents is identified as Correct from its printed title', array_map(static fn ($k) => $v('ltAllCorrect', $k)['Document identification'] ?? '', $docNames)
     === ['correct', 'correct', 'correct', 'correct', 'correct'], $out['ltAllCorrect']['checks'] ?? null);
-$check('LT: exactly five document checks and no Name Match or ID Type', count($out['ltAllCorrect']['checks'] ?? []) === 5 && $v('ltAllCorrect', 'ownerId') === []
-    && array_unique(array_column($out['ltAllCorrect']['checks'] ?? [], 1)) === ['Document identification'], $out['ltAllCorrect']['checks'] ?? null);
-$check('LT: the ID is shown as required but not part of the Document Check', str_contains($page('ltAllCorrect'), 'Required with the application, but not part of the Land Transfer Document Check.'));
+$ltNames = array_column($out['ltAllCorrect']['checks'] ?? [], 1);
+$check('LT: exactly five document checks, Validity on the dated ones, and Name Match and ID Type on the ID', count(array_keys($ltNames, 'Document identification', true)) === 5
+    && count(array_keys($ltNames, 'Validity', true)) === 3 && ($v('ltAllCorrect', 'ownerId')['Name Match'] ?? '') === 'correct'
+    && ($v('ltAllCorrect', 'ownerId')['ID Type'] ?? '') === 'correct', $ltNames);
+$check('LT: the ID is no longer described as outside the Document Check', !str_contains($page('ltAllCorrect'), 'not part of the Land Transfer Document Check'));
 $check('LT: the page says all five required documents were identified, and still asks for verification against the originals', str_contains($page('ltAllCorrect'), 'All checks passed: all five required documents were identified.')
     && str_contains($page('ltAllCorrect'), 'Please verify the extracted details against the original document.'), $page('ltAllCorrect'));
 $check('LT: each correct verdict names the document detected', str_contains($reason('ltAllCorrect', 'notarialDeed', 'Document identification'), 'Deed of Absolute Sale |')
@@ -263,7 +265,7 @@ $check('LT: AI suggestions (and file names) alone produce no Correct for any of 
 $check('LT: a printed title found in the text identifies the document even when the reading was unsure', ($v('ltTitleFoundModelUnsure', 'vicinityMap')['Document identification'] ?? '') === 'correct', $out['ltTitleFoundModelUnsure']['checks'] ?? null);
 $check('LT: a result from before version 4 cannot identify documents (all Unable to verify)', array_unique(array_map(static fn ($k) => $v('ltOlderResult', $k)['Document identification'] ?? '', $docNames)) === ['unable'], $out['ltOlderResult']['checks'] ?? null);
 $check('LT: a missing document stops the all-passed headline', !str_contains($page('ltMissingMap'), 'All checks passed') && ($out['ltMissingMap']['state'] ?? '') === 'attention');
-$check('LT: when any check needs attention the headline counts it, and the request is not "No concerns found"', str_contains($page('ltWrongDoc'), '1 of 5 checks need attention')
+$check('LT: when any check needs attention the headline counts it, and the request is not "No concerns found"', str_contains($page('ltWrongDoc'), '1 of 10 checks need attention')
     && ($out['ltWrongDoc']['state'] ?? '') === 'attention', $page('ltWrongDoc'));
 
 // ================= Safeguards =================

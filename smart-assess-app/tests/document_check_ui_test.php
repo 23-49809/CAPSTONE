@@ -108,7 +108,7 @@ $script = 'function esc(s){ return String(s==null?"":s).replace(/[&<>"\']/g,func
     . $fn('dcNameHtml') . $between($html, 'var DC_DIGIT_LETTERS', 'function dcNameParts(') . $fn('dcNameParts') . $fn('dcEditDistance') . $fn('dcNameCompare')
     . $fn('dcImportantIssues')
     . $between($html, 'var DC_VERDICT = {', 'function dcContext(r){') . $fn('dcContext') . $fn('dcUnread') . $fn('dcCheck') . $fn('dcKindCheck') . $fn('dcKindCheckTitles') . $fn('dcNameCheck')
-    . $between($html, 'var DC_LAND_DOCUMENTS', 'function dcDocChecks(') . $fn('dcDocChecks') . $fn('dcAllPassed') . $fn('dcRequestChecks') . $fn('dcChecksHtml') . $fn('drDocCard')
+    . $between($html, 'var DC_LAND_DOCUMENTS', 'function dcDocChecks(') . $fn('dcDocChecks') . $between($html, 'var DC_VALIDITY', 'function dcAllPassed(') . $fn('dcAllPassed') . $fn('dcRequestChecks') . $fn('dcChecksHtml') . $fn('drDocCard')
     . 'var cases = ' . json_encode($cases, JSON_UNESCAPED_UNICODE) . ';'
     . <<<'JS'
 var details = {firstName:'Juan', middleName:'Santos', lastName:'Dela Cruz', isOwner:true, arpNumber:'018-00045'};
@@ -191,12 +191,12 @@ foreach (['none' => 'Not checked yet', 'waiting' => 'Waiting to be checked', 'of
         && str_contains($sp, 'The client did not upload this document.') && !str_contains($sp, '<dt>') && !str_contains($sp, 'dc-check'), $sp);
 }
 // ---- All checks correct: stated explicitly, with what was detected ----
-$check('Land Transfer: only the document checks appear (no Name Match or ID Type), and each identified document is Correct', $checksOf('clean') === [
-    ['Document identification', 'correct'], ['Document identification', 'correct']], $checksOf('clean'));
+$check('Land Transfer: Name Match and ID Type on the ID, then each identified document is Correct with its Validity', $checksOf('clean') === [
+    ['Name Match', 'correct'], ['ID Type', 'correct'], ['Document identification', 'correct'], ['Validity', 'correct'], ['Document identification', 'correct'], ['Validity', 'correct']], $checksOf('clean'));
 $check('Land Transfer: with only two of the five documents in the result, the headline does not say all checks passed', !str_contains($c, 'All checks passed')
-    && str_contains($c, '<strong>3 of 5 checks need attention</strong>') && ($out['clean']['state'] ?? '') === 'attention', $text('clean'));
-$check('Land Transfer: the ID card says it is not part of the Document Check', str_contains($card($c, 0), 'Required with the application, but not part of the Land Transfer Document Check.')
-    && !str_contains($card($c, 0), 'dc-check'), $card($c, 0));
+    && str_contains($c, '<strong>3 of 9 checks need attention</strong>') && ($out['clean']['state'] ?? '') === 'attention', $text('clean'));
+$check('Land Transfer: the ID card shows its Name Match and ID Type checks', str_contains($card($c, 0), 'dc-check')
+    && str_contains($card($c, 0), 'Name Match') && str_contains($card($c, 0), 'ID Type'), $card($c, 0));
 $check('Document Request: a matching name on a recognised ID: both checks Correct, said explicitly, still asking for verification', $drOf('clean') === [['Name Match', 'correct'], ['ID Type', 'correct']]
     && str_contains($drPage('clean'), '<strong>All checks passed: Name Match and ID Type are correct</strong>.') && str_contains($drPage('clean'), 'Please verify the extracted details against the original document.')
     && ($out['clean']['drState'] ?? '') === 'clear', $drOf('clean'));
@@ -238,14 +238,14 @@ $f = $page('flood');
 $check('model remarks outside the checks are kept in Technical details, not shown as checks', str_contains($f, '<details class="dr-tech"><summary>Technical details</summary>')
     && str_contains($text('flood'), 'Other automatic note (not part of these checks):') && substr_count($f, 'Signatures, seals and notarization can only be judged on the original') === 1
     && !str_contains($f, 'class="dr-issue"'), $text('flood'));
-$check('a different document in a Land Transfer slot is a Possible mismatch naming what it appears to be', ($checksOf('flood')[1] ?? null) === ['Document identification', 'possible']
+$check('a different document in a Land Transfer slot is a Possible mismatch naming what it appears to be', ($checksOf('flood')[4] ?? null) === ['Document identification', 'possible']
     && str_contains($card($f, 2), 'Appears to be Barangay Clearance (its title appears in the text), not Certification of No Improvement.'), $checksOf('flood'));
 $check('technical details (OCR engine, model, attempts) are collapsed, not shown by default', (bool) preg_match('#<details class="dr-tech"><summary>Technical details</summary><p class="cell-sub">[^<]*OCR: tesseract \(eng\) · Model: demo-model · Attempts: 1 of 3#', $c)
     && !str_contains($c, '<details class="dr-tech" open'), $c);
 $check('the full OCR text is never shown', !preg_match('/text_characters|ocr_text|full text/i', implode('', array_map($page, array_keys($cases)))));
 $l = $page('legacy');
 $check('a result from before version 3: nothing invented; each type check is Unable to verify (older check)', !str_contains($l, 'dc-name')
-    && array_unique(array_column($checksOf('legacy'), 1)) === ['unable'] && str_contains($l, 'This check ran before printed titles were read from the text') && ($out['legacy']['state'] ?? '') === 'attention', $checksOf('legacy'));
+    && array_unique(array_column(array_filter($checksOf('legacy'), static fn ($x) => $x[0] !== 'Validity'), 1)) === ['unable'] && str_contains($l, 'This check ran before printed titles were read from the text') && ($out['legacy']['state'] ?? '') === 'attention', $checksOf('legacy'));
 $check('when the model did not answer, the server\'s reason is in Technical details, without the repeated not-an-approval sentence',
     str_contains($text('modelSilent'), 'Needs review: the AI model did not review the documents, so only the automatic checks ran.') && !str_contains($page('modelSilent'), 'This is not an approval'), $text('modelSilent'));
 $check('the advisory notice is said once at the bottom; nothing claims authenticity', substr_count($c, 'It never approves or rejects a request') === 1 && str_contains($c, 'The original document is the source of truth.')

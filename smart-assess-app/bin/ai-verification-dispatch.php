@@ -54,8 +54,11 @@ if (PHP_SAPI !== 'cli') {
 
 $appRoot = dirname(__DIR__);
 require_once $appRoot . '/web/bootstrap.php';
+// bootstrap.php hides errors for the web; a command-line run must show why it stopped.
+ini_set('display_errors', 'stderr');
 require_once $appRoot . '/app/services/AiVerification.php';
 require_once $appRoot . '/app/services/AiWorkerClient.php';
+require_once $appRoot . '/app/services/GeminiWorkerClient.php';
 
 // Every argument must be one this program knows, written exactly so (--name=value). getopt() silently
 // ignores what it does not understand ("--only-job=" with no value, "--only_job=7", "--only-job 7"), and an
@@ -103,6 +106,9 @@ foreach (['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER'] as $variable) {
 
 try {
     $pdo = sa_db();
+    // The connection waits idle while a document is checked (minutes with Gemini); shared hosts
+    // (Hostinger MariaDB) close idle connections much sooner by default ("server has gone away").
+    $pdo->exec('SET SESSION wait_timeout = 3600');
     if (!AiVerification::available($pdo)) {
         fwrite(STDERR, "The ai_verification_jobs table does not exist. Run database/migrations/20261111_ai_document_verification.sql first.\n");
         exit(SA_DISPATCH_EXIT_NOT_CONFIGURED);
@@ -113,7 +119,10 @@ try {
         throw new RuntimeException(AiVerification::PRIVACY_EFFECTIVE_VARIABLE . ' is not set to a valid date and time with an offset'
             . ' (YYYY-MM-DDTHH:MM:SS+08:00), so no AI check may run. Set it to the confirmed Privacy Policy effective date.');
     }
-    $client = $retireMode ? null : AiWorkerClient::fromEnvironment();   // the recovery never contacts the worker
+    // The recovery never contacts the worker. SMART_ASSESS_AI_ENGINE=gemini runs the check in this
+    // process with Gemini (shared hosting without Tesseract/Ollama); otherwise the private AWS worker.
+    $client = $retireMode ? null : (getenv('SMART_ASSESS_AI_ENGINE') === 'gemini'
+        ? GeminiWorkerClient::fromEnvironment() : AiWorkerClient::fromEnvironment());
     // Only one processor may claim jobs (migration 20261116; before it, always 'aws' as before).
     // claim() checks it again inside its own transaction.
     $processor = AiVerification::processor($pdo);

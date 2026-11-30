@@ -188,11 +188,16 @@ final class DocumentAnalysis
         // The body of a deed (any deed), even when its heading was not read.
         'other_deed' => ['/KNOW\s+ALL\s+(?:MEN|PERSONS)\s+BY\s+THESE\s+PRESENTS/', '/IN\s+WITNESS\s+WHEREOF/', ['/\bVENDORS?\b/', '/\bVENDEES?\b/'],
             ['/\bDONORS?\b/', '/\bDONEES?\b/'], '/\bSELLS?\s*,?\s+TRANSFERS?\s*,?\s+AND\s+CONVEYS?\b/', '/\bHEREBY\s+(?:SELLS?|DONATES?|CONVEYS?|CEDES?)\b/'],
-        'extrajudicial_settlement' => ['/^[ \t]*(?:DEED\s+OF\s+)?EXTRA-?\s*JUDICIAL\s+SETTLEMENT\b[^\n]{0,60}$/m'],
+        // Also the Filipino heading used in Mabini: "Pagmamana at Pagbabahaging Labas sa Hukuman (na may Bilihan ...)".
+        'extrajudicial_settlement' => ['/^[ \t]*(?:DEED\s+OF\s+)?EXTRA-?\s*JUDICIAL\s+SETTLEMENT\b[^\n]{0,60}$/m',
+            '/^[ \t]*(?:KASULATAN\s+NG\s+)?PAGMAMANA\s+AT\s+PAGHAHATI(?:NG)?\s+LABAS\s+SA\s+HUKUMAN\b[^\n]{0,80}$/m',
+            '/^[ \t]*(?:KASULATAN\s+NG\s+)?PAGMAMANA\s+AT\s+PAGBABAHAGI(?:NG)?\s+LABAS\s+SA\s+HUKUMAN\b[^\n]{0,80}$/m'],
         'special_power_of_attorney' => ['/^[ \t]*SPECIAL\s+POWER\s+OF\s+ATTORNEY[ \t]*$/m'],
         'vicinity_map' => ['/^[ \t]*(?:VICINITY|LOCATION)\s+MAP\b[^\n]{0,30}$/m'],
-        'certification_no_improvement' => [['/^[ \t]*CERTIFICATI(?:ON|E)\b[^\n]{0,40}$/m', '/\bNO\s+(?:EXISTING\s+)?IMPROVEMENTS?\b/']],
-        'tax_clearance' => ['/^[ \t]*(?:REAL\s+PROPERTY\s+)?TAX\s+CLEARANCE\b[^\n]{0,30}$/m'],
+        'certification_no_improvement' => [['/^[ \t]*CERTIFICAT(?:ION|E)\b[^\n]{0,40}$/m', '/\bNO\s+(?:EXISTING\s+)?IMPROVEMENTS?\b/']],
+        // Mabini's Municipal Treasurer issues it as a "Certificate of Non-Delinquency" (OCR may split the hyphen).
+        'tax_clearance' => ['/^[ \t]*(?:REAL\s+PROPERTY\s+)?TAX\s+CLEARANCE\b[^\n]{0,30}$/m',
+            '/^[ \t]*CERTIFICAT(?:ION|E)\s+OF\s+NON\s*-?\s*DELINQUENCY\b[^\n]{0,30}$/m'],
         'barangay_clearance' => ['/^[ \t]*BARANGAY\s+CLEARANCE\b[^\n]{0,30}$/m'],
         'birth_certificate' => ['/^[ \t]*CERTIFICATE\s+OF\s+LIVE\s+BIRTH\b[^\n]{0,30}$/m'],
         'community_tax_certificate' => ['/^[ \t]*COMMUNITY\s+TAX\s+CERTIFICATE\b[^\n]{0,30}$/m'],
@@ -1399,9 +1404,9 @@ final class DocumentAnalysis
      * @param array{last_name:string, is_owner:bool, arp_number:string} $declared
      * @param array<string,string> $labels
      */
-    public static function ruleFindings(array $documents, array $declared, array $labels): array
+    public static function ruleFindings(array $documents, array $declared, array $labels, ?string $today = null): array
     {
-        $findings = [];
+        $findings = self::validityFindings($documents, $labels, $today ?? date('Y-m-d'));
         $idKey = $declared['is_owner'] ? 'ownerId' : 'requesterId';
         $surname = self::normalizeWords($declared['last_name']);
         if ($surname !== '' && isset($documents[$idKey]) && $documents[$idKey]['readability'] === 'good'
@@ -1427,6 +1432,94 @@ final class DocumentAnalysis
                 'The ARP/TCT number entered in the form was not found in the text read from ' . ($labels['ctcTdOrTitle'] ?? 'the Tax Declaration or Title') . '.', '', 'rule');
         }
         return $findings;
+    }
+
+    /**
+     * How long the Municipal Assessor's Office of Mabini accepts each document (confirmed by the office):
+     * a Tax Clearance only for the current year; a Certification of No Improvement and a Certified True
+     * Copy of a Tax Declaration or Title for 6 months from the date they were issued or certified.
+     */
+    public const VALIDITY = [
+        'taxClearance' => ['rule' => 'current_year', 'what' => 'a Tax Clearance for the current year'],
+        'certNoImprovement' => ['rule' => '6 months', 'what' => 'a Certification of No Improvement issued within the last 6 months'],
+        'ctcTdOrTitle' => ['rule' => '6 months', 'what' => 'a Certified True Copy issued within the last 6 months'],
+    ];
+
+    /**
+     * Validity: the latest date on the document that is not in the future is taken as its issue (or
+     * certification) date, and checked against VALIDITY. Expired or undated documents are findings for
+     * Staff ("needs review"), never a rejection. Only clearly read text is checked.
+     *
+     * @param array<string, array{text:string, readability:string}> $documents
+     * @return list<array> findings
+     */
+    public static function validityFindings(array $documents, array $labels, string $today): array
+    {
+        $findings = [];
+        foreach (self::VALIDITY as $key => $policy) {
+            if (!isset($documents[$key]) || $documents[$key]['readability'] !== 'good') {
+                continue;
+            }
+            $label = $labels[$key] ?? $key;
+            $dates = array_filter(self::validDates($documents[$key]['text']), static fn (string $d): bool => $d <= $today);
+            if ($dates === []) {
+                $findings[] = self::finding('cannot_verify', 'date', [$key],
+                    'No issue date could be read from ' . $label . ', so its validity could not be checked. The office accepts '
+                    . $policy['what'] . '. Check the date on the original.', '', 'rule');
+                continue;
+            }
+            $issued = max($dates);
+            $expired = $policy['rule'] === 'current_year'
+                ? substr($issued, 0, 4) < substr($today, 0, 4)
+                : date('Y-m-d', strtotime($issued . ' +' . $policy['rule'])) < $today;
+            if ($expired) {
+                $findings[] = self::finding('possible_inconsistency', 'date', [$key],
+                    $label . ' appears to be dated ' . date('F j, Y', strtotime($issued)) . ', so it may no longer be valid: the office accepts '
+                    . $policy['what'] . '. Check the date on the original; the latest date read from the document was used.', '', 'rule');
+            }
+        }
+        return $findings;
+    }
+
+    /**
+     * Real calendar dates written in the text, as Y-m-d (the same formats impossibleDates() knows).
+     * Numeric day/month order: a part over 12 is the day; otherwise month/day, as usual in the Philippines.
+     *
+     * @return list<string>
+     */
+    public static function validDates(string $text): array
+    {
+        $found = [];
+        $months = implode('|', array_map(static fn (string $m): string => preg_quote($m, '/'), array_keys(self::MONTHS)));
+        $year = '((?:19|20)\d{2})';
+        $month = static fn (string $name): int => self::MONTHS[strtolower(rtrim($name, '.'))] ?? 0;
+        $add = static function (int $y, int $m, int $d) use (&$found): void {
+            if (checkdate($m, $d, $y)) {
+                $found[] = sprintf('%04d-%02d-%02d', $y, $m, $d);
+            }
+        };
+        if (preg_match_all('/(?<![\d])' . $year . '[-\/.](\d{1,2})[-\/.](\d{1,2})(?![\d])/', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $add((int) $x[1], (int) $x[2], (int) $x[3]);
+            }
+        }
+        if (preg_match_all('/(?<![\d\/.-])(\d{1,2})[-\/.](\d{1,2})[-\/.]' . $year . '(?![\d])/', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                [$a, $b] = [(int) $x[1], (int) $x[2]];
+                $a > 12 ? $add((int) $x[3], $b, $a) : $add((int) $x[3], $a, $b);
+            }
+        }
+        if (preg_match_all('/\b(' . $months . ')\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+' . $year . '\b/iu', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $add((int) $x[3], $month($x[1]), (int) $x[2]);
+            }
+        }
+        if (preg_match_all('/\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+day)?(?:\s+(?:of|ng))?\s+(' . $months . ')\.?,?\s+' . $year . '\b/iu', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $add((int) $x[3], $month($x[2]), (int) $x[1]);
+            }
+        }
+        return array_values(array_unique($found));
     }
 
     private const MONTHS = [
@@ -1568,6 +1661,54 @@ PROMPT;
         $text = (string) preg_replace('/[^\P{C}\n]+/u', ' ', $text);
         $text = (string) preg_replace('/[ \t]+/u', ' ', $text);
         return trim((string) preg_replace('/\n\s*\n+/u', "\n", $text));
+    }
+
+    /**
+     * Land Transfer: the deed's own heading must match the transfer type the applicant chose (a Sale
+     * needs a Deed of Sale, a Donation a Deed of Donation). Only a heading of the OTHER deed, with none
+     * of the expected one, is flagged; a missing or unread heading is left to the identification check.
+     *
+     * @param array $worker a validated worker result (DocumentAnalysis::validateWorkerResult())
+     * @return list<array> findings
+     */
+    public static function deedTypeFindings(string $transferType, array $worker): array
+    {
+        $type = mb_strtolower($transferType);
+        $expected = self::expectedDeedKind($transferType);
+        $other = $expected === null ? null : ($expected === 'deed_of_sale' ? 'deed_of_donation' : 'deed_of_sale');
+        [$expectedLabel, $otherLabel] = $expected === null ? ['', ''] : [self::documentKinds()[$expected], self::documentKinds()[$other]];
+        foreach ($expected === null ? [] : $worker['documents'] as $document) {
+            $kinds = $document['key'] === 'notarialDeed' ? ($document['kind_evidence'] ?? []) : [];
+            if (in_array($other, $kinds, true) && !in_array($expected, $kinds, true)) {
+                return [self::finding('possible_inconsistency', 'document_type', ['notarialDeed'],
+                    'The application is a ' . ucfirst($type) . ', but the uploaded deed is headed ' . $otherLabel . ', not '
+                    . $expectedLabel . '. Check that the right deed was uploaded or that the transfer type is correct.', '', 'rule')];
+            }
+        }
+        return [];
+    }
+
+    /** The deed a transfer type needs (Sale: Deed of Sale, Donation: Deed of Donation), or null for any other type. */
+    public static function expectedDeedKind(string $transferType): ?string
+    {
+        $type = mb_strtolower($transferType);
+        return str_contains($type, 'donation') ? 'deed_of_donation' : (str_contains($type, 'sale') ? 'deed_of_sale' : null);
+    }
+
+    /**
+     * Narrows the deed upload's accepted kinds in a classify() result to the deed the transfer type needs,
+     * so the Staff page's identification check shows the other deed as a possible mismatch on the deed itself.
+     */
+    public static function narrowDeedKinds(array $result, string $transferType): array
+    {
+        $expected = self::expectedDeedKind($transferType);
+        foreach ($expected === null ? [] : $result['documents'] as $index => $document) {
+            if ($document['key'] === 'notarialDeed') {
+                $result['documents'][$index]['accepted_kinds'] = [$expected];
+                $result['documents'][$index]['accepted_kind_labels'] = [self::documentKinds()[$expected]];
+            }
+        }
+        return $result;
     }
 
     public static function finding(string $category, string $field, array $keys, string $explanation, string $evidence, string $source): array

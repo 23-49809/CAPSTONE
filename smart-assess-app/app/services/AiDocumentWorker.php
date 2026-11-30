@@ -333,8 +333,14 @@ final class AiDocumentWorker
                 DocumentAnalysis::validateModelOutput($output, $keys, $reviewKey === null ? [] : [$reviewKey]);
                 return ['status' => 'ok', 'name' => $this->modelName, 'digest' => $this->modelDigest,
                     'output' => DocumentAnalysis::keepQuotedEvidence($output, $texts)];
-            } catch (UnexpectedValueException) {
-                continue;   // malformed or unexpected output is never used
+            } catch (UnexpectedValueException $rejected) {
+                // Malformed or unexpected output is never used. The dispatcher's console gets the reason
+                // (a structural message, cut short), so an operator can see why; the web log never does.
+                if (PHP_SAPI === 'cli') {
+                    fwrite(STDERR, '[SMART_ASSESS_AI] model answer ' . $attempt . ' rejected: '
+                        . substr((string) preg_replace('/[^\x20-\x7e]/', '?', $rejected->getMessage()), 0, 160) . "\n");
+                }
+                continue;
             }
         }
         return ['status' => 'invalid_output', 'name' => $this->modelName, 'digest' => $this->modelDigest, 'output' => null];

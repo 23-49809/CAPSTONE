@@ -290,7 +290,8 @@ $check('readability: garbage is poor, nothing is unreadable, failed OCR is unrea
     && DocumentAnalysis::readability('ownerId', '', true) === 'unreadable' && DocumentAnalysis::readability('ownerId', $idText, false) === 'unreadable');
 $declared = ['last_name' => 'Dela Cruz', 'is_owner' => true, 'arp_number' => '018-00045'];
 $texts = ['ownerId' => ['text' => $idText, 'readability' => 'good'],
-    'ctcTdOrTitle' => ['text' => str_repeat('TAX DECLARATION OF REAL PROPERTY ', 5) . 'ARP No. 018-00045 Owner JUAN DELA CRUZ', 'readability' => 'good']];
+    // A recent certification date, so the 6-month validity rule (DocumentAnalysis::VALIDITY) raises nothing here.
+    'ctcTdOrTitle' => ['text' => str_repeat('TAX DECLARATION OF REAL PROPERTY ', 5) . 'ARP No. 018-00045 Owner JUAN DELA CRUZ Certified true copy ' . date('F j, Y'), 'readability' => 'good']];
 $check('rules: matching surname and ARP number raise nothing', DocumentAnalysis::ruleFindings($texts, $declared, $labels) === []);
 $otherId = ['ownerId' => ['text' => str_replace('DELA CRUZ', 'REYES', $idText), 'readability' => 'good']] + $texts;
 $check('rules: a different surname on the owner\'s ID is a possible inconsistency', array_column(DocumentAnalysis::ruleFindings($otherId, $declared, $labels), 'field') === ['name']);

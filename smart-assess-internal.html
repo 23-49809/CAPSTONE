@@ -3206,7 +3206,7 @@ function renderDocumentCheck(acct){
       // Same rule as the detail page's headline and this row's state (dcAllPassed).
       var notCorrect = checks.filter(function(c){ return c.verdict!=='correct'; }).map(function(c){ return c.name+': '+DC_VERDICT[c.verdict]; }).join(', ');
       var found = finished ? (!checks.length ? 'No automatic checks apply' : (notCorrect || (dcAllPassed(checks, x.kind) ? 'All checks correct'
-          : 'Only '+checks.length+' of '+DC_LAND_DOCUMENTS+' required documents were checked'))) : (ai && ai.error ? ai.error : '—');
+          : 'Only '+dcLandDocCount(checks)+' of '+DC_LAND_DOCUMENTS+' required documents were checked'))): (ai && ai.error ? ai.error : '—');
       var review = ai && ai.reviewed ? 'Reviewed by '+esc(ai.reviewedBy||'Staff')+(ai.reviewedAt ? '<div class="cell-sub">'+esc(fmtDateTime(ai.reviewedAt))+'</div>' : '')
         : (finished ? 'Not reviewed' : '—');
       // The whole row opens the check (Enter/Space too, like the dashboard rows).
@@ -3298,7 +3298,7 @@ function renderDocCheckDetail(x){
   var headline = !cardChecks.length ? '<strong>No automatic checks apply to these uploads</strong>'
     : (dcAllPassed(cardChecks, x.kind)
         ? '<strong>All checks passed: '+(x.kind==='doc' ? 'Name Match and ID Type are correct' : 'all five required documents were identified')+'</strong>'
-        : '<strong>'+(attention.length || DC_LAND_DOCUMENTS-cardChecks.length)+' of '+(x.kind==='land' ? Math.max(cardChecks.length, DC_LAND_DOCUMENTS) : cardChecks.length)+' checks need attention</strong>');
+        : '<strong>'+(attention.length || DC_LAND_DOCUMENTS-dcLandDocCount(cardChecks))+' of '+(x.kind==='land' ? cardChecks.length+Math.max(0, DC_LAND_DOCUMENTS-dcLandDocCount(cardChecks)) : cardChecks.length)+' checks need attention</strong>');
   var counts = {};
   cardChecks.forEach(function(c){ counts[c.verdict] = (counts[c.verdict]||0)+1; });
   var tally = ['correct','mismatch','possible','issue','missing','unable'].filter(function(v){ return counts[v]; }).map(function(v){ return counts[v]+' '+DC_VERDICT[v].toLowerCase(); }).join(' · ');
@@ -3345,6 +3345,7 @@ function dcContext(r){
   var det = r.details || null;
   return {
     det: det,
+    findings: (r.ai && r.ai.findings) || [],
     // The requester's own ID: their ID when they are the owner, the representative's ID otherwise. The
     // submitted name is the requester's, so only that ID's name is compared with it.
     ownIdKey: det ? (det.isOwner ? 'ownerId' : 'requesterId') : null,
@@ -3443,20 +3444,31 @@ function dcNameCheck(d, ctx){
   if(d.id_check && d.id_check.name_state==='incomplete') return dcCheck(name, 'issue', detected, 'It matches, but the name read may be incomplete: only a last name and one given name were read, so a middle name may be missing. Check the full name on the original.');
   return dcCheck(name, 'correct', detected, 'The name read from the ID matches the submitted name.');
 }
-/* The checks one uploaded document gets. Document Request: Name Match and ID Type on the ID(s), nothing
-   else. Land Transfer: the five required documents only; the ID is still required with the application
-   but is not part of its Document Check. */
+/* The checks one uploaded document gets. Both types: Name Match and ID Type on the ID(s). Land Transfer
+   also: Document identification (and Validity) of the five required documents. */
 var DC_LAND_DOCUMENTS = 5;
+function dcLandDocCount(checks){ return checks.filter(function(c){ return c.name==='Document identification'; }).length; }
 function dcDocChecks(d, ctx, kind){
   var check = d.check || DC_SLOT_CHECK[d.key] || 'none';
-  if(kind==='land') return check==='document' ? [dcKindCheck(d, false)] : [];
   if(check==='id') return [dcNameCheck(d, ctx), dcKindCheck(d, true, ctx)];
+  if(kind==='land' && check==='document') return [dcKindCheck(d, false)].concat(dcValidityCheck(d, ctx));
   return [];
+}
+/* Validity of dated Land Transfer documents (office rules, server: DocumentAnalysis::VALIDITY). */
+var DC_VALIDITY = {taxClearance:'current year only', certNoImprovement:'6 months from issue', ctcTdOrTitle:'6 months from certification'};
+function dcIsValidityFinding(f){ return f.field==='date' && f.source==='rule' && /may no longer be valid|validity could not be checked/.test(f.explanation||''); }
+function dcValidityCheck(d, ctx){
+  var rule = DC_VALIDITY[d.key];
+  if(!rule) return [];
+  var f = (ctx.findings||[]).filter(function(x){ return dcIsValidityFinding(x) && (x.keys||[]).indexOf(d.key)>-1; })[0];
+  if(f) return [dcCheck('Validity', f.category==='cannot_verify' ? 'unable' : 'possible', f.category==='cannot_verify' ? 'No date read' : 'Possibly expired', f.explanation)];
+  if(d.readability!=='good') return [dcCheck('Validity', 'unable', '', 'The text was not read clearly enough to check the date. Check it on the original ('+rule+').')];
+  return [dcCheck('Validity', 'correct', 'Within validity', 'The latest date read from the document is within the office\'s validity ('+rule+').')];
 }
 /* All checks passed: every check Correct (a Land Transfer: all five required documents identified). */
 function dcAllPassed(checks, kind){
   if(!checks.length || !checks.every(function(c){ return c.verdict==='correct'; })) return false;
-  return kind!=='land' || checks.length===DC_LAND_DOCUMENTS;
+  return kind!=='land' || dcLandDocCount(checks)===DC_LAND_DOCUMENTS;
 }
 /* Every check of a request (finished automatic check only), for the list page and its state. */
 function dcRequestChecks(r, kind){
@@ -3539,8 +3551,7 @@ function drDocCard(r, d, f, ctx, checks){
   }
   var attention = checks.filter(function(c){ return c.verdict!=='correct'; }).length;
   var body = checks.length ? '<div class="dr-problems"><h4 class="dr-sub">Checks</h4>'+dcChecksHtml(checks)+'</div>'
-    : '<p class="cell-sub">'+(!uploaded ? 'Not uploaded.' : (ctx.kind==='land' && (d.check || DC_SLOT_CHECK[d.key])==='id'
-        ? 'Required with the application, but not part of the Land Transfer Document Check. Inspect the original.' : 'Not checked automatically. Inspect the original.'))+'</p>';
+    : '<p class="cell-sub">'+(!uploaded ? 'Not uploaded.' : 'Not checked automatically. Inspect the original.')+'</p>';
   return '<article class="dr-doc'+(attention ? ' has-issues' : '')+'">'+head
     + '<div class="dr-doc-body">'+preview
       + '<div class="dr-info">'+body+(facts.length ? '<dl class="dc-facts dr-facts">'+facts.map(function(fx){ return '<div><dt>'+fx[0]+'</dt><dd>'+fx[1]+'</dd></div>'; }).join('')+'</dl>' : '')+idTypeHint+'</div></div></article>';
@@ -3628,6 +3639,7 @@ function dcImportantIssues(ai){
   var seen = {}, unread = {}, issues = [], staffOnly = [], vague = 0;
   list.forEach(function(f){
     var docs = (f.documents||[]).slice();
+    if(dcIsValidityFinding(f)) return;   // shown on the document's own card (Validity)
     if(f.category==='cannot_verify'){
       (docs.length ? docs : ['the documents']).forEach(function(d){ if(staffOnly.indexOf(d)===-1) staffOnly.push(d); });
       return;
@@ -3860,10 +3872,44 @@ function takeNotifDraft(){
       message: releaseMessage(name, r.id, pickup) };
     return;
   }
+  var problems = dcClientProblems(r, findDocReq(raw.ref) ? 'doc' : 'land');
   state.notifDraft = {
     ref: r.id, rejection: 'Rejected', category: 'Request Status Update', topic: 'Request rejected: '+r.id,
-    message: 'Good day, '+name+'. Your request '+r.id+' at the Municipal Assessor\'s Office of Mabini was rejected. Please contact the office for more information. Thank you.'
+    message: problems.length
+      ? dcFitMessage('Good day, '+name+'. Your request '+r.id+' at the Municipal Assessor\'s Office of Mabini was rejected because of the following:', problems,
+          'Please correct these and submit a new request, or contact the office. Thank you.')
+      : 'Good day, '+name+'. Your request '+r.id+' at the Municipal Assessor\'s Office of Mabini was rejected. Please contact the office for more information. Thank you.'
   };
+}
+/* The automatic check's open items, worded for the client, one line per document ("- Label: problem").
+   A draft only: Staff read and edit it before sending, and remove anything they did not confirm. */
+function dcClientProblems(r, kind){
+  var ai = r && r.ai;
+  if(!ai || !(ai.status==='completed' || ai.status==='needs_manual_review')) return [];
+  var ctx = dcContext(r), lines = [];
+  (ai.documents||[]).forEach(function(d){
+    var said = [];
+    dcDocChecks(d, ctx, kind).forEach(function(c){
+      if(c.verdict==='correct') return;
+      var t = c.verdict==='missing' ? 'this document was not uploaded'
+        : c.name==='Validity' ? (c.verdict==='possible' ? 'the document appears to be outdated; please submit a current one ('+(DC_VALIDITY[d.key]||'')+')'
+                                                       : 'the issue date could not be read; please upload a clear copy that shows the date')
+        : /name/i.test(c.name) ? 'the name on the ID could not be matched with the name in your application'
+        : /type/i.test(c.name) ? 'the ID could not be confirmed as a valid government-issued ID'
+        : c.verdict==='unable' ? 'the document could not be verified from the uploaded file; please upload a clear, complete copy'
+        : 'the uploaded file does not appear to be the required document'+(c.detected && !/^(No date read|Possibly expired)$/.test(c.detected) ? ' (it appears to be '+c.detected+')' : '');
+      if(said.indexOf(t)===-1) said.push(t);
+    });
+    if(said.length) lines.push('- '+d.label+': '+said.join('; ')+'.');
+  });
+  return lines;
+}
+/* Fits the message in the server's 1,000-character limit: whole lines only, then "and other items". */
+function dcFitMessage(head, lines, tail){
+  var out = head, more = 0;
+  lines.forEach(function(l){ if((out+'\n'+l+'\n'+tail).length <= 940) out += '\n'+l; else more++; });
+  if(more) out += '\n- and '+more+' other item'+(more===1?'':'s')+' (contact the office for details).';
+  return out+'\n'+tail;
 }
 function notifRecipient(ref){
   var r = ref ? (findDocReq(ref) || findLandReq(ref)) : null;

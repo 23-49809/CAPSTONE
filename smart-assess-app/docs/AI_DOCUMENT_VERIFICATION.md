@@ -885,8 +885,9 @@ The Staff page then runs only the checks of the request type:
   confirmed only when its title or issuer appears in the text; on National-ID-only requests, any other
   ID type is a Mismatch).
 * Land Transfer: **Document identification** of the five required documents only (Tax
-  Declaration or Title; Deed of Sale or Donation). The ID is still required with the
-  application but is not part of its Document Check; "all checks passed" needs all five.
+  Declaration or Title; Deed of Sale or Donation), Validity on the dated ones, and the same
+  Name Match and ID Type on the ID(s) as a Document Request (added 30 Nov 2026 at the
+  office's request); "all checks passed" needs all five documents and every check Correct.
   Evidence is the document's own heading (a line starting with the title, with only a short
   tail); a document merely mentioned inside another ("covered by Transfer Certificate of Title
   No. ...", "Tax Declaration No. ...") does not count, a title also needs its Registry of Deeds,
