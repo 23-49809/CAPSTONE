@@ -197,6 +197,29 @@ $check('for a Sale, the deed upload accepts only a Deed of Sale (so a Deed of Do
 $check('other transfer types keep both deeds', DocumentAnalysis::narrowDeedKinds(['documents' => [['key' => 'notarialDeed',
     'accepted_kinds' => ['deed_of_sale', 'deed_of_donation']]]], 'Inheritance')['documents'][0]['accepted_kinds'] === ['deed_of_sale', 'deed_of_donation']);
 
+// 6e. Validity (office rules: Tax Clearance current year; No Improvement and CTC 6 months). Today = 2026-11-30.
+$today = '2026-11-30';
+$labelsV = ['taxClearance' => 'Tax Clearance', 'certNoImprovement' => 'Certification of No Improvement', 'ctcTdOrTitle' => 'Certified True Copy of Tax Declaration or Title'];
+$v = static fn (string $key, string $text, string $read = 'good'): array => DocumentAnalysis::validityFindings([$key => ['text' => $text, 'readability' => $read]], $labelsV, $today);
+$check('dates: written dates are read (word, ordinal, numeric, ISO)',
+    DocumentAnalysis::validDates("issued this 20th day of October, 2026\nApril 13, 2026\nDate Paid 10-28-2026\n2026-05-13\n13/04/2026")
+    === ['2026-05-13', '2026-10-28', '2026-04-13', '2026-10-20'], DocumentAnalysis::validDates("issued this 20th day of October, 2026\nApril 13, 2026\nDate Paid 10-28-2026\n2026-05-13\n13/04/2026"));
+$check('Tax Clearance from this year: nothing; from last year: may no longer be valid',
+    $v('taxClearance', 'REAL PROPERTY TAX CLEARANCE issued this 13th day of April, 2026') === []
+    && array_column($v('taxClearance', 'REAL PROPERTY TAX CLEARANCE issued this 13th day of April, 2025'), 'category') === ['possible_inconsistency']);
+$check('No Improvement issued 41 days ago: nothing; issued 7 months ago: may no longer be valid',
+    $v('certNoImprovement', 'CERTIFICATION NO IMPROVEMENT Issued this 20th day of October, 2026') === []
+    && array_column($v('certNoImprovement', 'CERTIFICATION NO IMPROVEMENT Issued this 20th day of April, 2026'), 'field') === ['date']);
+$check('CTC: the latest date (the certification) counts, not an older approval date',
+    $v('ctcTdOrTitle', "TAX DECLARATION APPROVED 2025-01-10\nCERTIFIED TRUE COPY DATE: 10-28-2026") === []);
+$check('no readable date: cannot verify (Staff check the original); a future date is not an issue date',
+    array_column($v('certNoImprovement', 'CERTIFICATION NO IMPROVEMENT'), 'category') === ['cannot_verify']
+    && array_column($v('certNoImprovement', 'CERTIFICATION valid until December 1, 2027'), 'category') === ['cannot_verify']);
+$check('poorly read text is not judged', $v('taxClearance', 'TAX CLEARANCE 2020-01-01', 'partial') === []);
+$check('the analysis test fixture (CTC dated today, ARP matches) still raises nothing',
+    DocumentAnalysis::ruleFindings(['ctcTdOrTitle' => ['text' => str_repeat('TAX DECLARATION OF REAL PROPERTY ', 5) . 'ARP No. 018-00045 Owner JUAN DELA CRUZ Certified true copy ' . date('F j, Y'), 'readability' => 'good']],
+        ['last_name' => 'Dela Cruz', 'is_owner' => true, 'arp_number' => '018-00045'], $labelsV) === []);
+
 // 7. Settings.
 $check('a malformed API key is refused', $errorOf(static fn () => new GeminiClient('short')) !== ''
     && $errorOf(static fn () => new GeminiClient('AIza with spaces 0123456789')) !== '');

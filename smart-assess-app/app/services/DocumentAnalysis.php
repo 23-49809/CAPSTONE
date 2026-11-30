@@ -1399,9 +1399,9 @@ final class DocumentAnalysis
      * @param array{last_name:string, is_owner:bool, arp_number:string} $declared
      * @param array<string,string> $labels
      */
-    public static function ruleFindings(array $documents, array $declared, array $labels): array
+    public static function ruleFindings(array $documents, array $declared, array $labels, ?string $today = null): array
     {
-        $findings = [];
+        $findings = self::validityFindings($documents, $labels, $today ?? date('Y-m-d'));
         $idKey = $declared['is_owner'] ? 'ownerId' : 'requesterId';
         $surname = self::normalizeWords($declared['last_name']);
         if ($surname !== '' && isset($documents[$idKey]) && $documents[$idKey]['readability'] === 'good'
@@ -1427,6 +1427,94 @@ final class DocumentAnalysis
                 'The ARP/TCT number entered in the form was not found in the text read from ' . ($labels['ctcTdOrTitle'] ?? 'the Tax Declaration or Title') . '.', '', 'rule');
         }
         return $findings;
+    }
+
+    /**
+     * How long the Municipal Assessor's Office of Mabini accepts each document (confirmed by the office):
+     * a Tax Clearance only for the current year; a Certification of No Improvement and a Certified True
+     * Copy of a Tax Declaration or Title for 6 months from the date they were issued or certified.
+     */
+    public const VALIDITY = [
+        'taxClearance' => ['rule' => 'current_year', 'what' => 'a Tax Clearance for the current year'],
+        'certNoImprovement' => ['rule' => '6 months', 'what' => 'a Certification of No Improvement issued within the last 6 months'],
+        'ctcTdOrTitle' => ['rule' => '6 months', 'what' => 'a Certified True Copy issued within the last 6 months'],
+    ];
+
+    /**
+     * Validity: the latest date on the document that is not in the future is taken as its issue (or
+     * certification) date, and checked against VALIDITY. Expired or undated documents are findings for
+     * Staff ("needs review"), never a rejection. Only clearly read text is checked.
+     *
+     * @param array<string, array{text:string, readability:string}> $documents
+     * @return list<array> findings
+     */
+    public static function validityFindings(array $documents, array $labels, string $today): array
+    {
+        $findings = [];
+        foreach (self::VALIDITY as $key => $policy) {
+            if (!isset($documents[$key]) || $documents[$key]['readability'] !== 'good') {
+                continue;
+            }
+            $label = $labels[$key] ?? $key;
+            $dates = array_filter(self::validDates($documents[$key]['text']), static fn (string $d): bool => $d <= $today);
+            if ($dates === []) {
+                $findings[] = self::finding('cannot_verify', 'date', [$key],
+                    'No issue date could be read from ' . $label . ', so its validity could not be checked. The office accepts '
+                    . $policy['what'] . '. Check the date on the original.', '', 'rule');
+                continue;
+            }
+            $issued = max($dates);
+            $expired = $policy['rule'] === 'current_year'
+                ? substr($issued, 0, 4) < substr($today, 0, 4)
+                : date('Y-m-d', strtotime($issued . ' +' . $policy['rule'])) < $today;
+            if ($expired) {
+                $findings[] = self::finding('possible_inconsistency', 'date', [$key],
+                    $label . ' appears to be dated ' . date('F j, Y', strtotime($issued)) . ', so it may no longer be valid: the office accepts '
+                    . $policy['what'] . '. Check the date on the original; the latest date read from the document was used.', '', 'rule');
+            }
+        }
+        return $findings;
+    }
+
+    /**
+     * Real calendar dates written in the text, as Y-m-d (the same formats impossibleDates() knows).
+     * Numeric day/month order: a part over 12 is the day; otherwise month/day, as usual in the Philippines.
+     *
+     * @return list<string>
+     */
+    public static function validDates(string $text): array
+    {
+        $found = [];
+        $months = implode('|', array_map(static fn (string $m): string => preg_quote($m, '/'), array_keys(self::MONTHS)));
+        $year = '((?:19|20)\d{2})';
+        $month = static fn (string $name): int => self::MONTHS[strtolower(rtrim($name, '.'))] ?? 0;
+        $add = static function (int $y, int $m, int $d) use (&$found): void {
+            if (checkdate($m, $d, $y)) {
+                $found[] = sprintf('%04d-%02d-%02d', $y, $m, $d);
+            }
+        };
+        if (preg_match_all('/(?<![\d])' . $year . '[-\/.](\d{1,2})[-\/.](\d{1,2})(?![\d])/', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $add((int) $x[1], (int) $x[2], (int) $x[3]);
+            }
+        }
+        if (preg_match_all('/(?<![\d\/.-])(\d{1,2})[-\/.](\d{1,2})[-\/.]' . $year . '(?![\d])/', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                [$a, $b] = [(int) $x[1], (int) $x[2]];
+                $a > 12 ? $add((int) $x[3], $b, $a) : $add((int) $x[3], $a, $b);
+            }
+        }
+        if (preg_match_all('/\b(' . $months . ')\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+' . $year . '\b/iu', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $add((int) $x[3], $month($x[1]), (int) $x[2]);
+            }
+        }
+        if (preg_match_all('/\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+day)?(?:\s+(?:of|ng))?\s+(' . $months . ')\.?,?\s+' . $year . '\b/iu', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) {
+                $add((int) $x[3], $month($x[2]), (int) $x[1]);
+            }
+        }
+        return array_values(array_unique($found));
     }
 
     private const MONTHS = [
