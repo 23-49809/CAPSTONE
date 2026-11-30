@@ -3873,10 +3873,44 @@ function takeNotifDraft(){
       message: releaseMessage(name, r.id, pickup) };
     return;
   }
+  var problems = dcClientProblems(r, findDocReq(raw.ref) ? 'doc' : 'land');
   state.notifDraft = {
     ref: r.id, rejection: 'Rejected', category: 'Request Status Update', topic: 'Request rejected: '+r.id,
-    message: 'Good day, '+name+'. Your request '+r.id+' at the Municipal Assessor\'s Office of Mabini was rejected. Please contact the office for more information. Thank you.'
+    message: problems.length
+      ? dcFitMessage('Good day, '+name+'. Your request '+r.id+' at the Municipal Assessor\'s Office of Mabini was rejected because of the following:', problems,
+          'Please correct these and submit a new request, or contact the office. Thank you.')
+      : 'Good day, '+name+'. Your request '+r.id+' at the Municipal Assessor\'s Office of Mabini was rejected. Please contact the office for more information. Thank you.'
   };
+}
+/* The automatic check's open items, worded for the client, one line per document ("- Label: problem").
+   A draft only: Staff read and edit it before sending, and remove anything they did not confirm. */
+function dcClientProblems(r, kind){
+  var ai = r && r.ai;
+  if(!ai || !(ai.status==='completed' || ai.status==='needs_manual_review')) return [];
+  var ctx = dcContext(r), lines = [];
+  (ai.documents||[]).forEach(function(d){
+    var said = [];
+    dcDocChecks(d, ctx, kind).forEach(function(c){
+      if(c.verdict==='correct') return;
+      var t = c.verdict==='missing' ? 'this document was not uploaded'
+        : c.name==='Validity' ? (c.verdict==='possible' ? 'the document appears to be outdated; please submit a current one ('+(DC_VALIDITY[d.key]||'')+')'
+                                                       : 'the issue date could not be read; please upload a clear copy that shows the date')
+        : /name/i.test(c.name) ? 'the name on the ID could not be matched with the name in your application'
+        : /type/i.test(c.name) ? 'the ID could not be confirmed as a valid government-issued ID'
+        : c.verdict==='unable' ? 'the document could not be verified from the uploaded file; please upload a clear, complete copy'
+        : 'the uploaded file does not appear to be the required document'+(c.detected && !/^(No date read|Possibly expired)$/.test(c.detected) ? ' (it appears to be '+c.detected+')' : '');
+      if(said.indexOf(t)===-1) said.push(t);
+    });
+    if(said.length) lines.push('- '+d.label+': '+said.join('; ')+'.');
+  });
+  return lines;
+}
+/* Fits the message in the server's 1,000-character limit: whole lines only, then "and other items". */
+function dcFitMessage(head, lines, tail){
+  var out = head, more = 0;
+  lines.forEach(function(l){ if((out+'\n'+l+'\n'+tail).length <= 940) out += '\n'+l; else more++; });
+  if(more) out += '\n- and '+more+' other item'+(more===1?'':'s')+' (contact the office for details).';
+  return out+'\n'+tail;
 }
 function notifRecipient(ref){
   var r = ref ? (findDocReq(ref) || findLandReq(ref)) : null;
