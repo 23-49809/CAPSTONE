@@ -106,6 +106,9 @@ foreach (['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER'] as $variable) {
 
 try {
     $pdo = sa_db();
+    // The connection waits idle while a document is checked (minutes with Gemini); shared hosts
+    // (Hostinger MariaDB) close idle connections much sooner by default ("server has gone away").
+    $pdo->exec('SET SESSION wait_timeout = 3600');
     if (!AiVerification::available($pdo)) {
         fwrite(STDERR, "The ai_verification_jobs table does not exist. Run database/migrations/20261111_ai_document_verification.sql first.\n");
         exit(SA_DISPATCH_EXIT_NOT_CONFIGURED);
