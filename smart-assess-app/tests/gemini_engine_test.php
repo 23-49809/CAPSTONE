@@ -178,6 +178,13 @@ $check('matching deeds and unknown types are not flagged',
     && DocumentAnalysis::deedTypeFindings('Inheritance', $deed(['deed_of_sale'])) === []);
 $check('a Donation with a deed headed Deed of Sale is flagged', count(DocumentAnalysis::deedTypeFindings('Donation', $deed(['deed_of_sale']))) === 1);
 
+$narrowed = DocumentAnalysis::narrowDeedKinds(['documents' => [['key' => 'notarialDeed', 'accepted_kinds' => ['deed_of_sale', 'deed_of_donation']],
+    ['key' => 'vicinityMap', 'accepted_kinds' => ['vicinity_map']]]], 'Sale');
+$check('for a Sale, the deed upload accepts only a Deed of Sale (so a Deed of Donation shows as a mismatch on its card)',
+    $narrowed['documents'][0]['accepted_kinds'] === ['deed_of_sale'] && $narrowed['documents'][1]['accepted_kinds'] === ['vicinity_map'], $narrowed);
+$check('other transfer types keep both deeds', DocumentAnalysis::narrowDeedKinds(['documents' => [['key' => 'notarialDeed',
+    'accepted_kinds' => ['deed_of_sale', 'deed_of_donation']]]], 'Inheritance')['documents'][0]['accepted_kinds'] === ['deed_of_sale', 'deed_of_donation']);
+
 // 7. Settings.
 $check('a malformed API key is refused', $errorOf(static fn () => new GeminiClient('short')) !== ''
     && $errorOf(static fn () => new GeminiClient('AIza with spaces 0123456789')) !== '');

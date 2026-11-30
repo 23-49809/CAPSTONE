@@ -1581,11 +1581,9 @@ PROMPT;
     public static function deedTypeFindings(string $transferType, array $worker): array
     {
         $type = mb_strtolower($transferType);
-        [$expected, $other, $expectedLabel, $otherLabel] = match (true) {
-            str_contains($type, 'donation') => ['deed_of_donation', 'deed_of_sale', 'Deed of Donation', 'Deed of Sale'],
-            str_contains($type, 'sale') => ['deed_of_sale', 'deed_of_donation', 'Deed of Sale', 'Deed of Donation'],
-            default => [null, null, '', ''],
-        };
+        $expected = self::expectedDeedKind($transferType);
+        $other = $expected === null ? null : ($expected === 'deed_of_sale' ? 'deed_of_donation' : 'deed_of_sale');
+        [$expectedLabel, $otherLabel] = $expected === null ? ['', ''] : [self::documentKinds()[$expected], self::documentKinds()[$other]];
         foreach ($expected === null ? [] : $worker['documents'] as $document) {
             $kinds = $document['key'] === 'notarialDeed' ? ($document['kind_evidence'] ?? []) : [];
             if (in_array($other, $kinds, true) && !in_array($expected, $kinds, true)) {
@@ -1595,6 +1593,29 @@ PROMPT;
             }
         }
         return [];
+    }
+
+    /** The deed a transfer type needs (Sale: Deed of Sale, Donation: Deed of Donation), or null for any other type. */
+    public static function expectedDeedKind(string $transferType): ?string
+    {
+        $type = mb_strtolower($transferType);
+        return str_contains($type, 'donation') ? 'deed_of_donation' : (str_contains($type, 'sale') ? 'deed_of_sale' : null);
+    }
+
+    /**
+     * Narrows the deed upload's accepted kinds in a classify() result to the deed the transfer type needs,
+     * so the Staff page's identification check shows the other deed as a possible mismatch on the deed itself.
+     */
+    public static function narrowDeedKinds(array $result, string $transferType): array
+    {
+        $expected = self::expectedDeedKind($transferType);
+        foreach ($expected === null ? [] : $result['documents'] as $index => $document) {
+            if ($document['key'] === 'notarialDeed') {
+                $result['documents'][$index]['accepted_kinds'] = [$expected];
+                $result['documents'][$index]['accepted_kind_labels'] = [self::documentKinds()[$expected]];
+            }
+        }
+        return $result;
     }
 
     public static function finding(string $category, string $field, array $keys, string $explanation, string $evidence, string $source): array
