@@ -170,12 +170,12 @@ $order = $card((string) ($out['clean']['drHtml'] ?? ''), 0);
 $check('in each card the preview comes first, then the checks, then the details read', strpos($order, 'dr-preview') < strpos($order, 'class="dc-checks"')
     && strpos($order, 'class="dc-checks"') < strpos($order, '<dt>Name read</dt>'), $order);
 // ---- Secure previews ----
-$check('an image is previewed inline from request-file.php (doc ID + reference), lazily, and opens full size in a new tab',
-    str_contains($card($c, 0), '<a class="dr-preview" href="/request-file.php?doc=100&amp;ref=LT-DEMO-1" target="_blank" rel="noopener" title="Open full size in a new tab"><img class="dr-img" src="/request-file.php?doc=100&amp;ref=LT-DEMO-1&amp;preview=1" alt="Valid ID of Property Owner (uploaded file)" loading="lazy"></a>'), $card($c, 0));
+$check('an image is previewed inline from request-file.php (doc ID + reference), lazily, and opens full size in this page\'s viewer',
+    str_contains($card($c, 0), '<button type="button" class="dr-preview" data-action="dr-view" data-url="/request-file.php?doc=100&amp;ref=LT-DEMO-1" data-type="image" data-label="Valid ID of Property Owner" title="View full size (zoom and move)"><img class="dr-img" src="/request-file.php?doc=100&amp;ref=LT-DEMO-1&amp;preview=1" alt="Valid ID of Property Owner (uploaded file)" loading="lazy"></button>'), $card($c, 0));
 $check('a PDF is previewed in an iframe from request-file.php', str_contains($card($c, 1), '<iframe class="dr-pdf" src="/request-file.php?doc=101&amp;ref=LT-DEMO-1&amp;preview=1" title="Certified True Copy of Tax Declaration or Title (uploaded PDF)" loading="lazy"></iframe>'), $card($c, 1));
-$check('only the inline preview carries preview=1; Open and the full-size link open the original as before (recorded)',
-    substr_count($card($c, 0), 'preview=1') === 1 && str_contains($card($c, 0), '<a class="btn btn-outline btn-sm" href="/request-file.php?doc=100&amp;ref=LT-DEMO-1" target="_blank" rel="noopener">Open')
-    && str_contains($card($c, 0), '<a class="dr-preview" href="/request-file.php?doc=100&amp;ref=LT-DEMO-1" '), $card($c, 0));
+$check('only the inline preview carries preview=1; Open and the preview open the original itself in the viewer (recorded)',
+    substr_count($card($c, 0), 'preview=1') === 1 && str_contains($card($c, 0), '<button type="button" class="btn btn-outline btn-sm" data-action="dr-view" data-url="/request-file.php?doc=100&amp;ref=LT-DEMO-1" data-type="image"')
+    && str_contains($card($c, 1), 'data-action="dr-view" data-url="/request-file.php?doc=101&amp;ref=LT-DEMO-1" data-type="pdf"'), $card($c, 0));
 preg_match_all('/(?:href|src)="([^"]*)"/', implode('', array_map($page, array_keys($cases))) . $page('state_none'), $urls);
 $check('every link and preview on the page goes through request-file.php (no public upload URL, no storage path)', $urls[1] !== []
     && array_filter($urls[1], static fn (string $u): bool => !str_starts_with($u, '/request-file.php?doc=')) === [] && !str_contains(implode('', $urls[1]), 'uploads'), array_unique($urls[1]));
@@ -235,19 +235,17 @@ $check('a property number that differs from the application stays visible on its
     && str_contains($card($no, 1), 'Application:</span> <span class="mono">018-00045</span> &middot; <strong>Differs, verify</strong>'), $card($no, 1));
 // ---- Other notes, technical details, older results ----
 $f = $page('flood');
-$check('model remarks outside the checks are kept in Technical details, not shown as checks', str_contains($f, '<details class="dr-tech"><summary>Technical details</summary>')
-    && str_contains($text('flood'), 'Other automatic note (not part of these checks):') && substr_count($f, 'Signatures, seals and notarization can only be judged on the original') === 1
-    && !str_contains($f, 'class="dr-issue"'), $text('flood'));
+$check('model remarks outside the checks are not shown (no Technical details section, nothing shown as a check)', !str_contains($f, 'Technical details')
+    && !str_contains($text('flood'), 'Other automatic note') && !str_contains($f, 'class="dr-issue"'), $text('flood'));
 $check('a different document in a Land Transfer slot is a Possible mismatch naming what it appears to be', ($checksOf('flood')[4] ?? null) === ['Document identification', 'possible']
     && str_contains($card($f, 2), 'Appears to be Barangay Clearance (its title appears in the text), not Certification of No Improvement.'), $checksOf('flood'));
-$check('technical details (OCR engine, model, attempts) are collapsed, not shown by default', (bool) preg_match('#<details class="dr-tech"><summary>Technical details</summary><p class="cell-sub">[^<]*OCR: tesseract \(eng\) · Model: demo-model · Attempts: 1 of 3#', $c)
-    && !str_contains($c, '<details class="dr-tech" open'), $c);
+$check('no technical details (OCR engine, model, attempts) are shown', !str_contains($c, 'dr-tech') && !str_contains($c, 'Model: demo-model') && !str_contains($c, 'Attempts: 1 of 3'), $c);
 $check('the full OCR text is never shown', !preg_match('/text_characters|ocr_text|full text/i', implode('', array_map($page, array_keys($cases)))));
 $l = $page('legacy');
 $check('a result from before version 3: nothing invented; each type check is Unable to verify (older check)', !str_contains($l, 'dc-name')
     && array_unique(array_column(array_filter($checksOf('legacy'), static fn ($x) => $x[0] !== 'Validity'), 1)) === ['unable'] && str_contains($l, 'This check ran before printed titles were read from the text') && ($out['legacy']['state'] ?? '') === 'attention', $checksOf('legacy'));
-$check('when the model did not answer, the server\'s reason is in Technical details, without the repeated not-an-approval sentence',
-    str_contains($text('modelSilent'), 'Needs review: the AI model did not review the documents, so only the automatic checks ran.') && !str_contains($page('modelSilent'), 'This is not an approval'), $text('modelSilent'));
+$check('when the model did not answer, the page still shows the checks, without the repeated not-an-approval sentence',
+    str_contains($page('modelSilent'), 'class="dc-checks"') && !str_contains($page('modelSilent'), 'This is not an approval'), $text('modelSilent'));
 $check('the advisory notice is said once at the bottom; nothing claims authenticity', substr_count($c, 'It never approves or rejects a request') === 1 && str_contains($c, 'The original document is the source of truth.')
     && !preg_match('/\b(authentic|genuine)\b/i', (string) preg_replace('/cannot tell whether a document, signature or seal is genuine/i', '', $text('clean'))));
 // ---- Escaping ----

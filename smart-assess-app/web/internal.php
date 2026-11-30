@@ -372,7 +372,7 @@ $page['filters'] = [
     'docStatus' => 'all',
     'landStatus' => 'all',
     'reqResult' => 'all',
-    'docCheck' => 'attention',
+    'docCheck' => 'all',
     'reportType' => 'all',
     'annStatus' => 'all',
 ];

@@ -1474,6 +1474,18 @@
   .dr-preview.is-pdf{ display:block; height:360px; }
   .dr-preview iframe{ display:block; width:100%; height:100%; border:0; background:var(--surface); }
   .dr-preview.is-off{ padding:16px; text-align:center; font-size:13px; color:var(--ink-soft); }
+  button.dr-preview{ width:100%; padding:0; font-family:var(--font-body); cursor:zoom-in; }
+  /* Full-size viewer for an uploaded original (opened in this page, recorded as opening it). */
+  .dv-overlay{ position:fixed; inset:0; z-index:1000; display:flex; flex-direction:column; background:rgba(10,16,14,.92); color:#fff; }
+  .dv-bar{ display:flex; align-items:center; gap:8px; padding:10px 14px; background:rgba(0,0,0,.35); }
+  .dv-title{ flex:1; min-width:0; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dv-bar button, .dv-bar a{ min-width:36px; height:36px; padding:0 10px; border:1px solid rgba(255,255,255,.35); border-radius:8px; background:transparent; color:#fff; font-family:var(--font-body); font-size:14px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
+  .dv-bar button:hover, .dv-bar a:hover{ background:rgba(255,255,255,.12); }
+  .dv-stage{ flex:1; position:relative; overflow:hidden; cursor:grab; touch-action:none; }
+  .dv-stage.is-drag{ cursor:grabbing; }
+  .dv-stage img{ position:absolute; left:0; top:0; max-width:none; transform-origin:center center; user-select:none; -webkit-user-drag:none; }
+  .dv-stage iframe{ width:100%; height:100%; border:0; background:#fff; }
+  .dv-hint{ padding:6px 14px; font-size:13px; color:rgba(255,255,255,.7); text-align:center; }
   .dr-info{ min-width:0; display:grid; gap:12px; align-content:start; }
   .dr-facts{ grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); }
   .dr-sub{ font-family:var(--font-body); font-size:13px; font-weight:600; color:var(--ink-soft); margin:0 0 6px; }
@@ -1497,9 +1509,6 @@
   .dr-issue span{ color:var(--ink); }
   .dr-issue .dr-follow, .dr-issue .cell-sub{ color:var(--ink-soft); }
   .dr-ok{ font-size:13.5px; color:var(--ink-soft); }
-  .dr-tech{ margin-top:14px; }
-  .dr-tech summary{ cursor:pointer; font-size:13px; font-weight:600; color:var(--ink-soft); }
-  .dr-tech p{ margin-top:6px; }
   @media (max-width:760px){
     .dr-doc-body{ grid-template-columns:minmax(0, 1fr); }
     .dr-preview, .dr-preview.is-pdf{ max-height:300px; }
@@ -3162,7 +3171,7 @@ function aiCheckState(r, kind){
   if(ai.status==='failed') return 'failed';
   if(ai.reviewed) return 'reviewed';
   // "No concerns found" only when every request-type check is Correct; anything else needs Staff review.
-  // (The server's general outcome is kept in Technical details.)
+  // (The server's general outcome is not shown: the checks above are what Staff act on.)
   var checks = dcRequestChecks(r, kind);
   return dcAllPassed(checks, kind) ? 'clear' : 'attention';
 }
@@ -3175,7 +3184,7 @@ function renderDocumentCheck(acct){
     state.docCheckRef = null;
   }
   var q = (state.search.docCheck||'').toLowerCase();
-  var filterF = state.filters.docCheck || 'attention';
+  var filterF = state.filters.docCheck || 'all';
   var counts = {};
   all.forEach(function(x){ counts[x.state] = (counts[x.state]||0)+1; });
   var inFilter = function(s){
@@ -3239,6 +3248,49 @@ function aiDurationText(ai){
   return secs < 60 ? secs+' s' : Math.floor(secs/60)+' min'+(secs%60 ? ' '+(secs%60)+' s' : '');
 }
 
+/* Full-size viewer for one uploaded original, in this page: zoom (buttons, wheel, double-click) and drag to
+   move. It loads the original itself (no preview=1), so viewing it is recorded as opening it, like Open was. */
+function openDocViewer(url, type, label){
+  if(!url) return;
+  var old = document.querySelector('.dv-overlay'); if(old) old.remove();
+  var box = document.createElement('div');
+  box.className = 'dv-overlay'; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-label', label||'Document');
+  var isImg = type==='image';
+  box.innerHTML = '<div class="dv-bar"><span class="dv-title">'+esc(label||'Document')+'</span>'
+    + (isImg ? '<button type="button" data-dv="out" aria-label="Zoom out">&minus;</button><button type="button" data-dv="in" aria-label="Zoom in">+</button><button type="button" data-dv="fit">Fit</button>' : '')
+    + '<a href="'+esc(url)+'" target="_blank" rel="noopener">New tab</a><button type="button" data-dv="close" aria-label="Close">&times;</button></div>'
+    + '<div class="dv-stage">'+(isImg ? '<img alt="'+esc(label||'Document')+'" src="'+esc(url)+'">' : '<iframe title="'+esc(label||'Document')+'" src="'+esc(url)+'"></iframe>')+'</div>'
+    + (isImg ? '<div class="dv-hint">Scroll or use + / &minus; to zoom &middot; drag to move &middot; double-click to zoom in &middot; Esc to close</div>' : '');
+  document.body.appendChild(box);
+  var stage = box.querySelector('.dv-stage'), img = box.querySelector('img');
+  var scale = 1, x = 0, y = 0, drag = null;
+  // Centred by pixel offsets (the image's natural size is laid out at the stage's top left).
+  var apply = function(){ if(img) img.style.transform = 'translate('+((stage.clientWidth - img.naturalWidth)/2 + x)+'px, '+((stage.clientHeight - img.naturalHeight)/2 + y)+'px) scale('+scale+')'; };
+  var fit = function(){
+    if(!img || !img.naturalWidth) return;
+    scale = Math.min(stage.clientWidth / img.naturalWidth, stage.clientHeight / img.naturalHeight, 1) * 0.95; x = 0; y = 0; apply();
+  };
+  var zoom = function(f){ scale = Math.min(8, Math.max(0.1, scale * f)); apply(); };
+  var close = function(){ document.removeEventListener('keydown', onKey); box.remove(); };
+  var onKey = function(e){ if(e.key==='Escape') close(); else if(img && (e.key==='+' || e.key==='=')) zoom(1.25); else if(img && e.key==='-') zoom(0.8); };
+  document.addEventListener('keydown', onKey);
+  box.addEventListener('click', function(e){
+    var b = e.target.closest('[data-dv]'); if(!b) return;
+    var a = b.getAttribute('data-dv');
+    if(a==='close') close(); else if(a==='in') zoom(1.25); else if(a==='out') zoom(0.8); else if(a==='fit') fit();
+  });
+  if(img){
+    img.addEventListener('load', fit); if(img.complete) fit();
+    stage.addEventListener('wheel', function(e){ e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 0.87); }, {passive:false});
+    stage.addEventListener('dblclick', function(){ zoom(2); });
+    stage.addEventListener('pointerdown', function(e){ drag = {px:e.clientX, py:e.clientY, x:x, y:y}; stage.classList.add('is-drag'); stage.setPointerCapture(e.pointerId); });
+    stage.addEventListener('pointermove', function(e){ if(!drag) return; x = drag.x + e.clientX - drag.px; y = drag.y + e.clientY - drag.py; apply(); });
+    var end = function(){ drag = null; stage.classList.remove('is-drag'); };
+    stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+  }
+  var first = box.querySelector('[data-dv="close"]'); if(first) first.focus();
+}
+
 /* One request's Document Review: each uploaded original first (shown through /request-file.php,
    Staff only; the inline preview is not recorded, Open is, as "Mark as reviewed" requires), then
    a short summary built only from what OCR actually read, then the problems Staff should check.
@@ -3250,8 +3302,10 @@ function renderDocCheckDetail(x){
   var html = '<div class="page-head dc-head"><div class="dc-head-main">'
       + '<button type="button" class="dc-back" data-action="dc-back" aria-label="Back to Document Review list" title="Back">'+ic('chevLeft','20px')+'</button>'
       + '<div><h1>Document Review</h1><p><span class="mono">'+esc(r.id)+'</span> &middot; '+esc(r.applicant)+' &middot; '+esc(x.type||'')+'</p></div></div>'
-    + '<div class="page-head-actions"><button type="button" class="btn btn-outline btn-sm" data-action="view-'+x.kind+'-req" data-id="'+esc(r.id)+'">View Requirements</button></div></div>';
-  var runBtn = function(text){ return elig.eligible ? '<button type="button" class="btn btn-outline btn-sm" data-action="ai-requeue" data-ref="'+esc(r.id)+'">'+esc(text)+'</button>' : ''; };
+    + '<div class="page-head-actions">'
+      // Scan with AI: queues the automatic check (again); the page then shows its progress and result on its own.
+      + (elig.eligible && st!=='waiting' && st!=='running' ? '<button type="button" class="btn btn-primary btn-sm" data-action="ai-requeue" data-kind="'+esc(x.kind)+'" data-ref="'+esc(r.id)+'">'+ic('sparkles','16px')+' '+(ai ? 'Scan with AI again' : 'Scan with AI')+'</button>' : '')
+      + '<button type="button" class="btn btn-outline btn-sm" data-action="view-'+x.kind+'-req" data-id="'+esc(r.id)+'">View Requirements</button></div></div>';
   var fileByKey = {};
   (r.files||[]).forEach(function(f){ if(f.key) fileByKey[f.key] = f; });
 
@@ -3260,15 +3314,14 @@ function renderDocCheckDetail(x){
       before:'Not checked automatically', off:'Automatic check not enabled'}[st] || m[0];
     var sub = st==='waiting' ? 'The automatic check runs in the background. This page shows its summary on its own when it finishes.'
       : st==='running' ? 'The uploaded documents are being read and compared with the request.'
-      : st==='failed' ? 'Review the documents below yourself, or run the check again.'
-      : st==='none' ? 'No automatic check has been run for this request. Review the documents below yourself.'
+      : st==='failed' ? 'Review the documents below yourself, or use Scan with AI again.'
+      : st==='none' ? 'No automatic check has been run for this request. Use Scan with AI, or review the documents below yourself.'
       : st==='before' ? 'This request was submitted before the Privacy Policy described the automatic document check. Review the documents below yourself.'
       : 'Automatic document checking is not enabled on this server. Review the documents below yourself.';
     html += '<section class="dc-card dc-status-card" aria-live="polite">'
       + '<p class="dc-kicker">'+esc(m[0])+'</p><h2>'+esc(title)+'</h2><p>'+esc(sub)+'</p>'
       + ((st==='waiting' || st==='running') ? '<div class="dc-progress" role="progressbar" aria-label="'+esc(title)+'"><span></span></div>' : '')
       + (ai && ai.error ? '<p class="ai-note">'+esc(ai.error)+(ai.status==='pending' && ai.nextAttemptAt ? ' Next try: '+esc(fmtDateTime(ai.nextAttemptAt))+'.' : '')+'</p>' : '')
-      + ((st==='none' || st==='failed') ? '<div class="dc-actions">'+runBtn(st==='none' ? 'Run automatic check' : 'Run check again')+'</div>' : '')
       + '</section>';
     // The originals are still the thing to review, with or without an automatic summary.
     var plain = (r.files||[]).map(function(f){ return drDocCard(r, {key:f.key, label:f.label, requirement:(f.status==='missing' || !f.name) ? 'missing' : 'uploaded_valid_format'}, f, null); });
@@ -3293,7 +3346,6 @@ function renderDocCheckDetail(x){
   });
   (r.files||[]).forEach(function(f){ if(f.key && !shownKeys[f.key]){ shownKeys[f.key] = true; cards.push(plainCard(f)); } });
   var attention = cardChecks.filter(function(c){ return c.verdict!=='correct'; });
-  var outcome = {passed:'No concerns found', needs_review:'Needs review', missing_information:'Missing information'}[ai.outcome] || 'Needs review';
   // The headline states the request type's own checks; "passed" only when every check is Correct.
   var headline = !cardChecks.length ? '<strong>No automatic checks apply to these uploads</strong>'
     : (dcAllPassed(cardChecks, x.kind)
@@ -3302,30 +3354,17 @@ function renderDocCheckDetail(x){
   var counts = {};
   cardChecks.forEach(function(c){ counts[c.verdict] = (counts[c.verdict]||0)+1; });
   var tally = ['correct','mismatch','possible','issue','missing','unable'].filter(function(v){ return counts[v]; }).map(function(v){ return counts[v]+' '+DC_VERDICT[v].toLowerCase(); }).join(' · ');
-  var dur = aiDurationText(ai);
-  var meta = [dur ? 'Checked in '+dur : (ai.completedAt ? 'Checked '+fmtDateTime(ai.completedAt) : ''), 'Automatic outcome: '+outcome, ai.ocrEngine ? 'OCR: '+ai.ocrEngine : '', ai.model ? 'Model: '+ai.model : '', 'Attempts: '+ai.attempts+' of '+ai.maxAttempts]
-    .filter(Boolean).join(' · ');
-  // Everything else the automatic check noted is kept for reference, outside these checks.
-  var sorted = dcImportantIssues(ai);
-  var tech = [];
-  if(ai.outcome!=='passed' && ai.reason) tech.push(String(ai.reason).replace(/ This is not an approval: Staff must inspect the original documents and make the decision\.$/, ''));
-  sorted.issues.forEach(function(f){ if(f.explanation) tech.push('Other automatic note (not part of these checks): '+f.explanation); });
-  if(sorted.vague) tech.push('The model also noted '+sorted.vague+' other detail'+(sorted.vague===1?'':'s')+' without saying what.');
-  if(sorted.staffOnly.length) tech.push('Signatures, seals and notarization can only be judged on the original: '+sorted.staffOnly.join(', ')+'.');
-  if(ai.error) tech.push(String(ai.error));
-  html += '<section class="dc-card dr-review" aria-labelledby="dc-results-title">'
+  html +='<section class="dc-card dr-review" aria-labelledby="dc-results-title">'
     + '<div class="dr-top"><div><h2 id="dc-results-title" class="dc-h">Overview</h2>'
       + '<p class="dc-outcome">'+headline+'.'+(tally ? ' <span class="cell-sub">('+esc(tally)+')</span>' : '')+' Please verify the extracted details against the original document.</p>'
       + '<p class="cell-sub">'+(x.kind==='doc' ? 'Document Request checks: Name Match (the name read from the ID against the submitted name) and ID Type (a government-issued ID).'
           : 'Land Transfer checks: whether each of the five required documents is the right document, by its own heading in the file\'s text (a document only mentioned inside another does not count).')+'</p>'
       + '<p class="cell-sub">Read automatically from the uploaded files; reading can be wrong. The original document is the source of truth.</p></div></div>'
     + '<div class="dr-docs">'+(cards.length ? cards.join('') : '<p class="cell-sub">No document details were returned.</p>')+'</div>'
-    + '<details class="dr-tech"><summary>Technical details</summary><p class="cell-sub">'+esc(meta)+'</p>'
-      + tech.map(function(t){ return '<p class="cell-sub">'+esc(t)+'</p>'; }).join('')+'</details>'
     + '<div class="dc-results-foot"><p class="cell-sub dc-review-note">'+(ai.reviewed ? '' : 'Open every original that can be opened before marking as reviewed; the server checks that you have. Opening is recorded, not proof of inspection.')+'</p>'
-      + '<div class="dc-actions">'+runBtn('Run check again')
+      + '<div class="dc-actions">'
         + (ai.reviewed ? '<span class="cell-sub">Reviewed by '+esc(ai.reviewedBy||'Staff')+(ai.reviewedAt ? ' on '+esc(fmtDateTime(ai.reviewedAt)) : '')+'</span>'
-          : '<button type="button" class="btn btn-primary btn-sm" data-action="ai-mark-reviewed" data-ref="'+esc(r.id)+'">Mark as reviewed</button>')
+          : '<button type="button" class="btn btn-primary btn-sm" data-action="ai-mark-reviewed" data-kind="'+esc(x.kind)+'" data-ref="'+esc(r.id)+'">Mark as reviewed</button>')
       + '</div></div>'
   + '</section>';
   return html + docCheckDisclaimer();
@@ -3525,7 +3564,7 @@ function drDocCard(r, d, f, ctx, checks){
   var preview;
   if(!uploaded) preview = '<div class="dr-preview is-off">Not uploaded</div>';
   else if(f.available===false) preview = '<div class="dr-preview is-off">Cannot be opened: missing from storage or an unsupported file type.</div>';
-  else if(isImage) preview = '<a class="dr-preview" href="'+esc(url)+'" target="_blank" rel="noopener" title="Open full size in a new tab"><img class="dr-img" src="'+esc(previewUrl)+'" alt="'+esc(label)+' (uploaded file)" loading="lazy"></a>';
+  else if(isImage) preview = '<button type="button" class="dr-preview" data-action="dr-view" data-url="'+esc(url)+'" data-type="image" data-label="'+esc(label)+'" title="View full size (zoom and move)"><img class="dr-img" src="'+esc(previewUrl)+'" alt="'+esc(label)+' (uploaded file)" loading="lazy"></button>';
   else if(isPdf) preview = '<div class="dr-preview is-pdf"><iframe class="dr-pdf" src="'+esc(previewUrl)+'" title="'+esc(label)+' (uploaded PDF)" loading="lazy"></iframe></div>';
   else preview = '<div class="dr-preview is-off">No preview for this file type. Use Open.</div>';
   var metaParts = uploaded ? [f.name, kinds[f.mime]||f.mime||'', d.pages ? d.pages+' page'+(d.pages===1?'':'s') : ''] : [];
@@ -3535,7 +3574,9 @@ function drDocCard(r, d, f, ctx, checks){
   }
   var head = '<div class="dr-doc-head"><div class="dr-doc-title"><h3>'+esc(label)+'</h3>'
       + (metaParts.length ? '<span class="cell-sub dr-file" title="'+esc(uploaded ? f.name : '')+'">'+esc(metaParts.filter(Boolean).join(' · '))+'</span>' : '')+'</div>'
-    + (uploaded && f.available!==false ? '<a class="btn btn-outline btn-sm" href="'+esc(url)+'" target="_blank" rel="noopener">Open<span class="sr-only"> '+esc(label)+' in a new tab</span></a>' : '')+'</div>';
+    + (uploaded && f.available!==false ? (isImage || isPdf
+        ? '<button type="button" class="btn btn-outline btn-sm" data-action="dr-view" data-url="'+esc(url)+'" data-type="'+(isImage ? 'image' : 'pdf')+'" data-label="'+esc(label)+'">Open<span class="sr-only"> '+esc(label)+'</span></button>'
+        : '<a class="btn btn-outline btn-sm" href="'+esc(url)+'" target="_blank" rel="noopener">Open<span class="sr-only"> '+esc(label)+' in a new tab</span></a>') : '')+'</div>';
   if(!ctx){
     return '<article class="dr-doc">'+head+'<div class="dr-doc-body">'+preview+'<div class="dr-info"><p class="cell-sub">'+(!uploaded ? 'The client did not upload this document.'
       : (isIdBack ? 'Back side of the ID: not part of the automatic check. Review the original.' : 'No automatic summary. Review the original.'))+'</p>'+idTypeHint+'</div></div></article>';
@@ -5112,6 +5153,8 @@ function bindEvents(){
       state.modal = null;
       state.docCheckRef = null;
       render();
+    } else if(action==='dr-view'){
+      openDocViewer(el.getAttribute('data-url'), el.getAttribute('data-type'), el.getAttribute('data-label'));
     } else if(action==='dc-open'){
       state.docCheckRef = {kind:el.getAttribute('data-kind'), id:el.getAttribute('data-id')};
       state.modal = null;
@@ -5474,6 +5517,12 @@ function init(){
     var t = e.target, box = t && t.classList && t.classList.contains('dr-img') ? t.closest('.dr-preview') : null;
     if(box) box.outerHTML = '<div class="dr-preview is-off">This file could not be loaded. It may be missing from storage. Use Open.</div>';
   }, true);
+  // After Scan with AI or Mark as reviewed (the page reloads), reopen that request's review.
+  try {
+    var reopen = JSON.parse(sessionStorage.getItem('saDocCheckRef') || 'null');
+    sessionStorage.removeItem('saDocCheckRef');
+    if(reopen && reopen.id && state.view==='document-check') state.docCheckRef = {kind:String(reopen.kind), id:String(reopen.id)};
+  } catch(e) {}
   render();
   updateProcessingTimers();
   setInterval(updateProcessingTimers, 1000);
