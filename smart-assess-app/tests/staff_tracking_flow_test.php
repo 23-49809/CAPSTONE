@@ -71,8 +71,8 @@ $check('Admin and Head keep the wide layout (two pairs per row)', str_contains($
 $check('document previews are still available in the details', str_contains($detail . $between($internal, 'function reqSubmittedFilesHtml(r){', "\nfunction "), 'toggle-file-preview'));
 $portraitCss = $between($internal, '/* Portrait request details (Staff)', "\n  }\n");
 $check('the portrait layout does not change font families or sizes', $portraitCss !== '' && !preg_match('/font-(family|size)\s*:/', $portraitCss), $portraitCss);
-$check('Update Status offers Processing, Rejected and Approve (Approve saves Out for Release)', str_contains($detail, "var statusChoices = [['Processing','Processing']];")
-    && str_contains($detail, "statusChoices.push(['Rejected','Rejected'], ['Out for Release','Approve']);"));
+$check('the request popup\'s next step: Process Request, then Open Document Review (Approve / Reject there), then Mark as Released',
+    str_contains($detail, 'data-action="start-processing"') && str_contains($detail, 'data-action="go-review"') && str_contains($detail, 'Mark as Released'));
 
 $check('the receipt\'s "View My Request Status" loads the live status from the server',
     str_contains($between($public, 'function viewSubmittedStatus(){', "\nfunction "), "if(draftServer()){ window.location.assign('/index.php?track='+encodeURIComponent(submission.id)); return; }"));

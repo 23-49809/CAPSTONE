@@ -243,7 +243,8 @@
     });
   }
 
-  function internalSuccess(action, data, onError) {
+  // nextView: the page to open after the change (default: the page Staff are on).
+  function internalSuccess(action, data, onError, nextView) {
     return jsonRequest(action, data).then(function (result) {
       var outcome = result && result.data;
       if (action === 'send_notification' && outcome && outcome.feedback) {
@@ -253,7 +254,14 @@
           window.alert(outcome.feedback);
         }
       }
-      var view = currentInternalView();
+      var view = nextView || currentInternalView();
+      if (nextView) {
+        try {
+          var saved = JSON.parse(localStorage.getItem('smartAssessMAOSystemV1') || '{}');
+          saved.view = nextView;
+          localStorage.setItem('smartAssessMAOSystemV1', JSON.stringify(saved));
+        } catch (error) { /* the page still opens from its URL */ }
+      }
       window.location.assign('/internal.php?view=' + encodeURIComponent(view));
     }).catch(function (error) {
       if (!onError || !onError(error)) notice(error.message);
@@ -327,7 +335,7 @@
         override_reference: reference.value,
         override_password: password.value,
         override_acknowledged: ack.checked
-      })).finally(function () {
+      }), undefined, 'dashboard').finally(function () {
         password.value = '';
         confirm.disabled = false;
         confirm.textContent = 'Send anyway';
@@ -533,8 +541,40 @@
     } else if (actionName === 'start-processing' || actionName === 'complete-processing') {
       event.preventDefault();
       event.stopImmediatePropagation();
+      var processId = internalAction.getAttribute('data-id');
+      if (actionName === 'start-processing') {
+        // Process Request: status Processing, then this request's Document Review.
+        try {
+          sessionStorage.setItem('saDocCheckRef', JSON.stringify({ kind: /^LT-/.test(processId) ? 'land' : 'doc', id: processId }));
+        } catch (error) { /* storage blocked: the Document Review list opens instead */ }
+      }
       internalSuccess(actionName === 'start-processing' ? 'start_processing' : 'complete_processing', {
-        id: internalAction.getAttribute('data-id')
+        id: processId
+      }, undefined, actionName === 'start-processing' ? 'document-check' : undefined);
+    } else if (actionName === 'dc-decide') {
+      // Document Review decision (Staff): record the review when the check finished, set the status
+      // (Rejected or Out for Release), then open Send Updates with the matching draft.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      var decideRef = internalAction.getAttribute('data-ref');
+      var decideStatus = internalAction.getAttribute('data-status');
+      var review = internalAction.getAttribute('data-review') === 'needed'
+        ? jsonRequest('ai_verification_reviewed', { reference: decideRef }) : Promise.resolve();
+      internalAction.disabled = true;
+      review.then(function () {
+        return jsonRequest('update_request_status', { id: decideRef, kind: internalAction.getAttribute('data-kind') || '', status: decideStatus });
+      }).then(function (result) {
+        if (!result.data || result.data.status !== decideStatus) throw new Error('The request status was not updated. Please try again.');
+        try {
+          sessionStorage.setItem('smartAssessNotifDraft', JSON.stringify({ ref: decideRef, kind: decideStatus === 'Rejected' ? 'rejected' : 'release' }));
+          var savedState = JSON.parse(localStorage.getItem('smartAssessMAOSystemV1') || '{}');
+          savedState.view = 'notifications';
+          localStorage.setItem('smartAssessMAOSystemV1', JSON.stringify(savedState));
+        } catch (error) { /* the Notifications view still opens from its URL */ }
+        window.location.assign('/internal.php?view=notifications');
+      }).catch(function (error) {
+        internalAction.disabled = false;
+        notice(error.message);
       });
     } else if (actionName === 'ai-requeue' || actionName === 'ai-mark-reviewed') {
       // AI document check (Staff only; the server checks the role).
@@ -994,11 +1034,12 @@
         sendButton.disabled = true;
         sendButton.textContent = 'Sending…';
       }
+      // After an update is sent, back to the dashboard (the next request).
       internalSuccess(actions[type], data, function (error) {
         if (error.code !== 'sms_unconfirmed') return false;
         showSmsOverride(form, data, error.message);
         return true;
-      }).finally(function () {
+      }, 'dashboard').finally(function () {
         form.removeAttribute('data-sending');
         if (sendButton) {
           sendButton.disabled = false;
