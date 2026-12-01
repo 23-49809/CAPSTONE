@@ -104,7 +104,7 @@ foreach (['parts' => 'partsName', 'incomplete' => 'incompleteName'] as $match =>
 $script = 'function esc(s){ return String(s==null?"":s).replace(/[&<>"\']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","\'":"&#39;"}[c];}); }'
     . 'function ic(){ return ""; } function fmtDateTime(s){ return String(s); }'
     . $between($html, 'var AI_CHECK_STATES = {', 'function aiCheckState(r, kind){')
-    . $fn('aiCheckState') . $fn('aiDurationText') . $fn('renderDocCheckDetail') . $fn('docCheckDisclaimer')
+    . $fn('aiCheckState') . $fn('aiDurationText') . $fn('renderDocCheckDetail') . $fn('dcDecisionHtml') . $fn('docCheckDisclaimer')
     . $fn('dcNameHtml') . $between($html, 'var DC_DIGIT_LETTERS', 'function dcNameParts(') . $fn('dcNameParts') . $fn('dcEditDistance') . $fn('dcNameCompare')
     . $fn('dcImportantIssues')
     . $between($html, 'var DC_VERDICT = {', 'function dcContext(r){') . $fn('dcContext') . $fn('dcUnread') . $fn('dcCheck') . $fn('dcKindCheck') . $fn('dcKindCheckTitles') . $fn('dcNameCheck')
@@ -223,7 +223,7 @@ $ur = $card($drPage('unreadableId'), 0);
 $check('an unreadable ID: no name or type invented; both checks are Unable to verify, never a pass', ($drOf('unreadableId')[0] ?? null) === ['Name Match', 'unable'] && ($drOf('unreadableId')[1] ?? null) === ['ID Type', 'unable']
     && !str_contains($ur, 'dc-name') && str_contains($ur, 'It is not assumed to match.') && str_contains($ur, 'Text: Could not be read'), $ur);
 $check('an unknown ID type is Unable to verify, without a forced category', ($drOf('unknownKind')[1] ?? null) === ['ID Type', 'unable']
-    && str_contains($card($drPage('unknownKind'), 0), 'The type of ID could not be identified from the text.'), $drOf('unknownKind'));
+    && str_contains($card($drPage('unknownKind'), 0), 'No ID title was found in this file. It may be the back side of the ID (front and back swapped) or another document.'), $drOf('unknownKind'));
 $cl = $drPage('clearanceInIdSlot');
 $check('a Barangay Clearance in the ID slot: ID Type is a Possible mismatch, naming what it appears to be', ($drOf('clearanceInIdSlot')[1] ?? null) === ['ID Type', 'possible']
     && str_contains($cl, 'Appears to be Barangay Clearance (its title appears in the text), not a government-issued ID.'), $drOf('clearanceInIdSlot'));

@@ -194,7 +194,7 @@ $check('an ended request shows one Processing Timeline row with both stored time
 $running = (string) ($out['detailRunning'] ?? '');
 $check('a request in processing shows its start time and "In progress", without a running timer', str_contains($running, 'FMT[2026-11-16 22:00:00]')
     && str_contains($running, '<span class="rd-tl-k">Ended</span><span class="rd-tl-v"><span class="cell-sub">In progress</span></span>') && !str_contains($running, 'data-processing-timer'), $running);
-$check('a request not yet started keeps the how-to-start hint in the same row', str_contains((string) ($out['detailNew'] ?? ''), 'Not started. Choose Processing and click Update Status to start.')
+$check('a request not yet started keeps the how-to-start hint in the same row', str_contains((string) ($out['detailNew'] ?? ''), 'Not started. Click Process Request to start.')
     && substr_count((string) ($out['detailNew'] ?? ''), 'Processing Timeline') === 1, $out['detailNew'] ?? '');
 $card = (string) ($out['cardInfo'] ?? '');
 $check('an information card has the same parts but no button or navigation', str_starts_with($card, '<div class="dash-stat dash-stat-info amber"') && !str_contains($card, 'data-action')

@@ -3104,7 +3104,8 @@ function reqProcessingActions(r){
   if(!r.processingStaffId && !terminal){
     actions += '<button type="button" class="icon-btn action-button" data-action="start-processing" data-id="'+esc(r.id)+'">'+ic('timer','13px')+'Process Request</button>';
   } else if(Number(r.processingStaffId)===Number(account.id) && r.processingStartedAt && !r.processingCompletedAt && !terminal){
-    actions += '<button type="button" class="icon-btn action-button" data-action="complete-processing" data-id="'+esc(r.id)+'">'+ic('check','13px')+'Complete Request</button>';
+    // The decision (Approve or Reject) is made in the request's Document Review.
+    actions += '<button type="button" class="icon-btn action-button" data-action="go-review" data-kind="'+(/^LT-/.test(r.id) ? 'land' : 'doc')+'" data-id="'+esc(r.id)+'">'+ic('checklistIcon','13px')+'Review</button>';
   }
   return actions;
 }
@@ -3304,6 +3305,22 @@ function aiDurationText(ai){
   return secs < 60 ? secs+' s' : Math.floor(secs/60)+' min'+(secs%60 ? ' '+(secs%60)+' s' : '');
 }
 
+/* Document Review's next step for this request (Staff): Process Request when nobody has started it;
+   Approve (Out for Release) and Reject for the Staff member processing it, each recording the review
+   (review: 'needed') and opening Send Updates with the matching draft. The button that follows the
+   automatic check's result is the primary one, but Staff decide. */
+function dcDecisionHtml(r, x, review, flagged){
+  var account = typeof currentAccount==='function' ? currentAccount() : null;   // none in page tests
+  if(!account || account.role!=='staff') return '';
+  if(['Approved','Rejected','Out for Release','Released','Timed Out'].includes(r.status)) return '<span class="cell-sub">Status: '+esc(statusLabel(r.status))+'</span>';
+  if(!r.processingStartedAt || !r.processingStaffId)
+    return '<button type="button" class="btn btn-primary btn-sm" data-action="start-processing" data-id="'+esc(r.id)+'">'+ic('timer','16px')+' Process Request</button>';
+  if(Number(r.processingStaffId)!==Number(account.id)) return '<span class="cell-sub">Being processed by '+esc(r.processingStaffName||'another Staff member')+'</span>';
+  var btn = function(status, text, primary){
+    return '<button type="button" class="btn '+(primary ? 'btn-primary' : 'btn-outline')+' btn-sm" data-action="dc-decide" data-status="'+status+'" data-kind="'+esc(x.kind)+'" data-ref="'+esc(r.id)+'" data-review="'+review+'">'+text+'</button>';
+  };
+  return btn('Rejected', 'Reject', flagged) + btn('Out for Release', 'Approve', !flagged);
+}
 /* Full-size viewer for one uploaded original, in this page: zoom (buttons, wheel, double-click) and drag to
    move. It loads the original itself (no preview=1), so viewing it is recorded as opening it, like Open was. */
 function openDocViewer(url, type, label){
@@ -3385,7 +3402,9 @@ function renderDocCheckDetail(x){
       + '</section>';
     // The originals are still the thing to review, with or without an automatic summary.
     var plain = (r.files||[]).map(function(f){ return drDocCard(r, {key:f.key, label:f.label, requirement:(f.status==='missing' || !f.name) ? 'missing' : 'uploaded_valid_format'}, f, null); });
-    if(plain.length) html += '<section class="dc-card dr-review" aria-label="Uploaded documents"><div class="dr-docs">'+plain.join('')+'</div></section>';
+    if(plain.length) html += '<section class="dc-card dr-review" aria-label="Uploaded documents"><div class="dr-docs">'+plain.join('')+'</div>'
+      // Without a finished check Staff can still decide from the originals (nothing to mark as reviewed).
+      + (st==='waiting' || st==='running' ? '' : '<div class="dc-results-foot"><span></span><div class="dc-actions">'+dcDecisionHtml(r, x, '', false)+'</div></div>')+'</section>';
     return html + docCheckDisclaimer();
   }
 
@@ -3421,11 +3440,9 @@ function renderDocCheckDetail(x){
           : 'Land Transfer checks: whether each of the five required documents is the right document, by its own heading in the file\'s text (a document only mentioned inside another does not count).')+'</p>'
       + '<p class="cell-sub">Read automatically from the uploaded files; reading can be wrong. The original document is the source of truth.</p></div></div>'
     + '<div class="dr-docs">'+(cards.length ? cards.join('') : '<p class="cell-sub">No document details were returned.</p>')+'</div>'
-    + '<div class="dc-results-foot"><p class="cell-sub dc-review-note">'+(ai.reviewed ? '' : 'Open every original that can be opened before marking as reviewed; the server checks that you have. Opening is recorded, not proof of inspection.')+'</p>'
-      + '<div class="dc-actions">'
-        + (ai.reviewed ? '<span class="cell-sub">Reviewed by '+esc(ai.reviewedBy||'Staff')+(ai.reviewedAt ? ' on '+esc(fmtDateTime(ai.reviewedAt)) : '')+'</span>'
-          : '<button type="button" class="btn btn-primary btn-sm" data-action="ai-mark-reviewed" data-kind="'+esc(x.kind)+'" data-ref="'+esc(r.id)+'">Mark as reviewed</button>')
-      + '</div></div>'
+    + '<div class="dc-results-foot"><p class="cell-sub dc-review-note">'+(ai.reviewed ? 'Reviewed by '+esc(ai.reviewedBy||'Staff')+(ai.reviewedAt ? ' on '+esc(fmtDateTime(ai.reviewedAt)) : '')+'.'
+        : 'Open every original that can be opened before deciding; the server checks that you have. Opening is recorded, not proof of inspection.')+'</p>'
+      + '<div class="dc-actions">'+dcDecisionHtml(r, x, ai.reviewed ? '' : 'needed', attention.length>0 || !dcAllPassed(cardChecks, x.kind))+'</div></div>'
   + '</section>';
   return html + docCheckDisclaimer();
 }
@@ -3524,7 +3541,10 @@ function dcKindCheckTitles(d, isId){
   if(evA.length) return dcCheck(name, 'correct', lab(evA[0]), found(evA[0]));
   if(evOther.length) return dcCheck(name, 'possible', deedWording ? 'A deed (by its wording)' : lab(evOther[0]), deedWording
     ? 'No heading was found and its body reads like a deed, not '+what+'.' : 'The text shows the title of '+lab(evOther[0])+', not '+what+'.');
-  return dcCheck(name, 'unable', '', 'The type of '+(isId ? 'ID' : 'document')+' could not be identified from the text.');
+  return dcCheck(name, 'unable', '', isId
+    // No ID title on the front is what a back side (or the sides swapped) looks like.
+    ? 'No ID title was found in this file. It may be the back side of the ID (front and back swapped) or another document. Compare it with the back side below.'
+    : 'The type of document could not be identified from the text.');
 }
 /* Name Match: the name read from the requester's own ID against the submitted name (never substituted). */
 function dcNameCheck(d, ctx){
@@ -4400,24 +4420,17 @@ function modalReqDetail(id, kind){
   var timeline = r.processingStartedAt
     ? '<div class="rd-timeline"><span><span class="rd-tl-k">Started</span><span class="rd-tl-v">'+fmtDateTime(r.processingStartedAt)+'</span></span>'
       + '<span><span class="rd-tl-k">Ended</span><span class="rd-tl-v">'+(r.processingCompletedAt ? fmtDateTime(r.processingCompletedAt) : '<span class="cell-sub">In progress</span>')+'</span></span></div>'
-    : (canTakeRequest ? '<span class="cell-sub">Not started. Choose Processing and click Update Status to start.</span>' : '');
-  // Processing starts the timer (or keeps the running one). Rejected and Approve close the
-  // request: Approve saves the existing Out for Release status, which clients see in tracking,
-  // then opens Send Updates with a pickup draft. Both need processing to have started.
-  var statusChoices = [['Processing','Processing']];
-  if(isAssignedStaff && r.processingStartedAt) statusChoices.push(['Rejected','Rejected'], ['Out for Release','Approve']);
-  if(isAssignedStaff && r.status==='Out for Release') statusChoices.push(['Released','Mark as Released']);
-  var statusForm = canTakeRequest
-    ? '<form class="rd-status-form" data-form="update-status" data-kind="'+kind+'" data-id="'+esc(r.id)+'">'
-        + '<div class="rd-form-row">'
-          + '<div class="field"><label class="sr-only" for="rd-status-'+esc(r.id)+'">New status</label><select id="rd-status-'+esc(r.id)+'" name="status" required>'
-            + '<option value="">Choose a new status</option>'
-            + statusChoices.map(function(c){ return '<option value="'+c[0]+'">'+c[1]+'</option>'; }).join('')
-          + '</select></div>'
-          + '<button type="submit" class="btn btn-primary">Update Status</button>'
-        + '</div>'
-      + '</form>'
-    : '';
+    : (canTakeRequest ? '<span class="cell-sub">Not started. Click Process Request to start.</span>' : '');
+  // The status follows the work: Process Request sets Processing and opens Document Review, where
+  // Approve (Out for Release) or Reject is decided; only Released (the client picked it up) is set here.
+  var statusForm = '';
+  if(canTakeRequest && !terminalStatus && !r.processingStartedAt)
+    statusForm = '<button type="button" class="btn btn-primary" data-action="start-processing" data-id="'+esc(r.id)+'">'+ic('timer','16px')+' Process Request</button>';
+  else if(isAssignedStaff && !terminalStatus)
+    statusForm = '<button type="button" class="btn btn-primary" data-action="go-review" data-kind="'+kind+'" data-id="'+esc(r.id)+'">'+ic('checklistIcon','16px')+' Open Document Review</button>';
+  else if(isAssignedStaff && r.status==='Out for Release')
+    statusForm = '<form class="rd-status-form" data-form="update-status" data-kind="'+kind+'" data-id="'+esc(r.id)+'"><input type="hidden" name="status" value="Released">'
+      + '<button type="submit" class="btn btn-primary">Mark as Released</button></form>';
   var summary = rdTable('Request Summary', [
     [kind==='doc'?'Document Type':'Transfer Type', esc(kind==='doc'?r.docType:r.transferType)],
     kind==='doc' ? ['Purpose', esc(r.purpose)] : ['TCT / OCT No.', '<span class="mono">'+esc(r.tctNo)+'</span>'],
@@ -4427,7 +4440,7 @@ function modalReqDetail(id, kind){
     ['Current Status', '<span class="badge '+(STATUS_META[r.status]||STATUS_META.Received).cls+'">'+esc(statusLabel(r.status))+'</span>'],
     ['Assigned Processor', r.processingStaffId ? esc(r.processingStaffName||'Staff account #'+r.processingStaffId)+' <span class="cell-sub">(Staff ID: '+esc(r.processingStaffId)+')</span>' : 'Unassigned'],
     timeline ? ['Processing Timeline', timeline, true] : null,
-    statusForm ? ['Update Status', statusForm, true] : null
+    statusForm ? ['Next Step', statusForm, true] : null
   ]);
   // Client details live in their own section, shown only after View Details.
   var detailsHtml = reqSubmittedDetailsHtml(r) + reqSubmittedFilesHtml(r) + reqIdFrontReviewHtml(r);
@@ -5213,6 +5226,11 @@ function bindEvents(){
       state.modal = null;
       state.docCheckRef = null;
       render();
+    } else if(action==='go-review'){
+      state.modal = null;
+      state.view = 'document-check';
+      state.docCheckRef = {kind:el.getAttribute('data-kind'), id:el.getAttribute('data-id')};
+      render(); window.scrollTo(0,0);
     } else if(action==='dr-view'){
       openDocViewer(el.getAttribute('data-url'), el.getAttribute('data-type'), el.getAttribute('data-label'));
     } else if(action==='dc-open'){
@@ -5595,14 +5613,17 @@ function init(){
     if(changed || (lastVisibleKey && key!==lastVisibleKey)) render();
     lastVisibleKey = key;
   }, 15000);
-  // Document Review: while an automatic check is waiting or running, read this page's data again every
-  // 15 s (the same page, so the same access rules) and show finished results without a reload.
-  var aiRefreshBusy = false;
+  // Request pages (dashboard, Document Requests, Land Transfer, Document Review): read this page's data
+  // again every 15 s (the same page, so the same access rules) and show new requests, status changes and
+  // finished automatic checks without a reload. Skipped while a dialog is open or Staff are typing.
+  var liveRefreshBusy = false;
+  var liveViews = ['dashboard','document-requests','land-transfer-requests','document-check'];
+  var liveKey = function(list){ return JSON.stringify((list||[]).map(function(r){ return [r.id, r.status, r.processingStaffId, r.processingCompletedAt, r.ai]; })); };
+  var busyUser = function(){ return !!state.modal || !!(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)); };
   setInterval(function(){
-    var waiting = function(r){ return r.ai && (r.ai.status==='pending' || r.ai.status==='processing'); };
-    if(aiRefreshBusy || document.hidden || state.view!=='document-check' || state.modal
-      || !(state.docRequests||[]).concat(state.landRequests||[]).some(waiting)) return;
-    aiRefreshBusy = true;
+    var account = currentAccount();
+    if(liveRefreshBusy || document.hidden || busyUser() || !account || account.role!=='staff' || liveViews.indexOf(state.view)<0) return;
+    liveRefreshBusy = true;
     fetch(location.pathname + location.search, {credentials:'same-origin', cache:'no-store'})
       .then(function(res){ return res.ok ? res.text() : ''; })
       .then(function(html){
@@ -5610,17 +5631,12 @@ function init(){
         if(end<0) return;
         var fresh = JSON.parse(html.slice(start + marker.length, end)), changed = false;
         ['docRequests','landRequests'].forEach(function(list){
-          var byId = {};
-          (fresh[list]||[]).forEach(function(r){ byId[r.id] = r; });
-          (state[list]||[]).forEach(function(r){
-            var f = byId[r.id];
-            if(f && JSON.stringify(f.ai)!==JSON.stringify(r.ai)){ r.ai = f.ai; r.aiEligibility = f.aiEligibility; changed = true; }
-          });
+          if(Array.isArray(fresh[list]) && liveKey(fresh[list])!==liveKey(state[list])){ state[list] = fresh[list]; changed = true; }
         });
-        if(changed && state.view==='document-check' && !state.modal) render();
+        if(changed && !busyUser() && liveViews.indexOf(state.view)>-1) render();
       })
       .catch(function(){})
-      .then(function(){ aiRefreshBusy = false; });
+      .then(function(){ liveRefreshBusy = false; });
   }, 15000);
 }
 init();

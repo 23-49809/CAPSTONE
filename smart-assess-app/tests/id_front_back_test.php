@@ -161,7 +161,7 @@ if ($node === '') {
 $script = 'function esc(s){ return String(s==null?"":s).replace(/[&<>"\']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","\'":"&#39;"}[c];}); }'
     . 'function ic(){ return ""; } function fmtDateTime(s){ return String(s); }'
     . $between($internal, 'var AI_CHECK_STATES = {', 'function aiCheckState(r, kind){')
-    . $fn('aiCheckState') . $fn('aiDurationText') . $fn('renderDocCheckDetail') . $fn('docCheckDisclaimer')
+    . $fn('aiCheckState') . $fn('aiDurationText') . $fn('renderDocCheckDetail') . $fn('dcDecisionHtml') . $fn('docCheckDisclaimer')
     . $fn('dcNameHtml') . $between($internal, 'var DC_DIGIT_LETTERS', 'function dcNameParts(') . $fn('dcNameParts') . $fn('dcEditDistance') . $fn('dcNameCompare')
     . $fn('dcImportantIssues')
     . $between($internal, 'var DC_VERDICT = {', 'function dcContext(r){') . $fn('dcContext') . $fn('dcUnread') . $fn('dcCheck') . $fn('dcKindCheck') . $fn('dcKindCheckTitles') . $fn('dcNameCheck')

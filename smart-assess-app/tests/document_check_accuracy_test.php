@@ -127,7 +127,7 @@ $cases = [
 $script = 'function esc(s){ return String(s==null?"":s).replace(/[&<>"\']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","\'":"&#39;"}[c];}); }'
     . 'function ic(){ return ""; } function fmtDateTime(s){ return String(s); }'
     . $between($html, 'var AI_CHECK_STATES = {', 'function aiCheckState(r, kind){')
-    . $fn('aiCheckState') . $fn('aiDurationText') . $fn('renderDocCheckDetail') . $fn('docCheckDisclaimer')
+    . $fn('aiCheckState') . $fn('aiDurationText') . $fn('renderDocCheckDetail') . $fn('dcDecisionHtml') . $fn('docCheckDisclaimer')
     . $fn('dcNameHtml') . $between($html, 'var DC_DIGIT_LETTERS', 'function dcNameParts(') . $fn('dcNameParts') . $fn('dcEditDistance') . $fn('dcNameCompare') . $fn('dcImportantIssues')
     . $between($html, 'var DC_VERDICT = {', 'function dcContext(r){') . $fn('dcContext') . $fn('dcUnread') . $fn('dcCheck') . $fn('dcKindCheck') . $fn('dcKindCheckTitles') . $fn('dcNameCheck')
     . $between($html, 'var DC_LAND_DOCUMENTS', 'function dcDocChecks(') . $fn('dcDocChecks') . $between($html, 'var DC_VALIDITY', 'function dcAllPassed(') . $fn('dcAllPassed') . $fn('dcRequestChecks') . $fn('dcChecksHtml') . $fn('drDocCard')
@@ -194,7 +194,7 @@ $check('DR: no name read from a readable ID: Unable to verify, not assumed to ma
 $check('DR: unreadable text or failed OCR: both checks Unable to verify, never a pass', $v('drTextUnreadable', 'ownerId') === ['Name Match' => 'unable', 'ID Type' => 'unable']
     && $v('drOcrFailed', 'ownerId') === ['Name Match' => 'unable', 'ID Type' => 'unable'], [$out['drTextUnreadable']['checks'] ?? null, $out['drOcrFailed']['checks'] ?? null]);
 $check('DR: an unidentified ID type ("other ID") is Unable to verify', $v('drTypeUnknown', 'ownerId')['ID Type'] === 'unable'
-    && str_contains($reason('drTypeUnknown', 'ownerId', 'ID Type'), 'could not be identified'), $out['drTypeUnknown']['checks'] ?? null);
+    && str_contains($reason('drTypeUnknown', 'ownerId', 'ID Type'), 'No ID title was found in this file'), $out['drTypeUnknown']['checks'] ?? null);
 $check('DR: an ID type suggested without its title or issuer in the text is Unable to verify (a suggestion is not a verification)', $v('drTypeUnconfirmed', 'ownerId')['ID Type'] === 'unable'
     && str_contains($reason('drTypeUnconfirmed', 'ownerId', 'ID Type'), 'was not found in the text'), $out['drTypeUnconfirmed']['checks'] ?? null);
 $check('DR: a school or company ID is a Possible mismatch (not government-issued)', $v('drSchoolId', 'ownerId')['ID Type'] === 'possible', $out['drSchoolId']['checks'] ?? null);

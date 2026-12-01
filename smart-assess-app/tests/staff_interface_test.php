@@ -90,7 +90,9 @@ $check('page titles keep the display font', str_contains($html, '.main-content .
 // ---- Document Check stays advisory ----
 $dc = $between($html, 'function renderDocumentCheck(acct){', 'function renderRequirementResults(acct){');
 $check('the Document Check code was found', strlen($dc) > 3000);
-$check('Document Check has no approve, reject or status actions', !preg_match('/data-action="(approve|reject|update-status|set-status|start-processing|complete-processing)/', $dc));
+$check('Document Check: Staff decide (Approve / Reject after Process Request); the AI result only picks the highlighted button',
+    !preg_match('/data-action="(approve|reject|update-status|set-status|complete-processing)"/', $dc) && str_contains($dc, 'data-action="dc-decide"')
+    && str_contains($dc, "if(!account || account.role!=='staff') return '';"));
 $check('Document Check shows no progress percentage', !preg_match('/\d+\s*%|%\s*</', $dc));
 // Every link and preview source is the request-file.php URL (built in one place, then HTML-escaped).
 preg_match_all('#(?:href|src)="\'\+esc\((\w+)\)#', $dc, $escapedUrls);
@@ -99,7 +101,8 @@ $check('Document Review opens and previews originals only through request-file.p
     && array_diff(array_unique($escapedUrls[1]), ['url', 'previewUrl']) === [] && !preg_match('#(?:href|src)="(?!/request-file\.php|\'\+esc\((?:url|previewUrl)\))#', $dc), $escapedUrls[1]);
 $check('Document Check says the AI never approves or rejects', str_contains($dc, 'never approves or rejects a request'));
 $check('Document Check says it cannot authenticate documents, signatures or seals', str_contains($dc, 'cannot tell whether a document, signature or seal is genuine'));
-$check('Mark as reviewed and Run check again reuse the existing actions', str_contains($dc, 'data-action="ai-mark-reviewed"') && str_contains($dc, 'data-action="ai-requeue"'));
+$check('Approve / Reject record the review, and Scan with AI reuses the existing requeue action', str_contains($dc, 'data-review="')
+    && str_contains((string) file_get_contents(dirname(__DIR__) . '/web/assets/php-bridge.js'), "jsonRequest('ai_verification_reviewed', { reference: decideRef })") && str_contains($dc, 'data-action="ai-requeue"'));
 
 // ---- Original icons restored ----
 preg_match('/var ICONS = \{(.*?)\n\};/s', $html, $iconSet);
